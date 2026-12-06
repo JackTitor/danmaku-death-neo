@@ -1,0 +1,5 @@
+# Normalize line endings in the repo (LF); check out per-user config.
+* text=auto
+
+# Generated on Windows with CRLF line endings; keep byte-identical.
+work/texcoords.cpp -text

@@ -1,0 +1,12 @@
+# local reverse-engineering workspace (decompilation, notes, experiments)
+investigation/
+
+# all build artifacts
+build/
+
+# user-provided original APK (not committed)
+danmaku_death.apk
+
+# python
+__pycache__/
+*.pyc

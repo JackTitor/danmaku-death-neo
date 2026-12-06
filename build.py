@@ -1,0 +1,276 @@
+#!/usr/bin/env python3
+"""Danmaku Death Neo — repack the original APK with the rebuilt arm64 library.
+
+usage:
+    python build.py [ORIGINAL_APK] [--ndk DIR] [--build-tools DIR]
+
+ORIGINAL_APK is the original, unmodified danmaku_death.apk; it defaults to
+danmaku_death.apk next to this script.
+
+Prerequisites:
+  * Python 3.8+ (stdlib only)
+  * Android NDK with clang for aarch64-linux-android23. Located via --ndk,
+    ANDROID_NDK_HOME / ANDROID_NDK_ROOT, or the ndk/ dir of an Android SDK.
+  * Android SDK Build-Tools (zipalign + apksigner). Located via --build-tools,
+    ANDROID_BUILD_TOOLS, or auto-detected under the Android SDK.
+  * A Java runtime (apksigner) and a JDK keytool (generates the debug
+    keystore on the first build). Found on PATH or via JAVA_HOME.
+
+All build artifacts go to build/ next to this script. The result is
+build/danmaku_death-arm64.apk (arm64-v8a + the original armeabi-v7a
+fallback, original classes.dex and resources).
+
+Runs on Windows, Linux and macOS.
+"""
+import argparse
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+BUILD = ROOT / "build"
+EXTRACTED = BUILD / "extracted"
+NATIVE = BUILD / "native"
+KEYSTORE = BUILD / "debug.keystore"
+
+ANDROID_API = 23  # min API level the native library is built for
+IS_WIN = sys.platform == "win32"
+
+
+def die(msg):
+    sys.exit("error: " + msg)
+
+
+def run(cmd, **kw):
+    print("+", " ".join(str(c) for c in cmd))
+    subprocess.run([str(c) for c in cmd], check=True, **kw)
+
+
+def version_key(name):
+    """Sort key for version-ish directory names ('r30', '36.1.0', ...)."""
+    return tuple(int(x) for x in re.findall(r"\d+", name)) or (0,)
+
+
+# ---------------------------------------------------------------- discovery
+
+def sdk_roots():
+    roots = []
+    for var in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
+        if os.environ.get(var):
+            roots.append(Path(os.environ[var]))
+    if IS_WIN:
+        local = os.environ.get("LOCALAPPDATA")
+        if local:
+            roots.append(Path(local) / "Android" / "Sdk")
+    elif sys.platform == "darwin":
+        roots.append(Path.home() / "Library" / "Android" / "sdk")
+    else:
+        roots.append(Path.home() / "Android" / "Sdk")
+    seen, out = set(), []
+    for r in roots:
+        key = str(r).lower()
+        if key not in seen:
+            seen.add(key)
+            out.append(r)
+    return out
+
+
+HOST_PREFIX = {"win32": "windows", "darwin": "darwin", "linux": "linux"}
+
+
+def pick_host_prebuilt(ndk):
+    pre = ndk / "toolchains" / "llvm" / "prebuilt"
+    if not pre.is_dir():
+        return None
+    names = sorted((p.name for p in pre.iterdir() if p.is_dir()),
+                   key=version_key, reverse=True)
+    if not names:
+        return None
+    matches = [n for n in names if n.startswith(HOST_PREFIX[sys.platform] + "-")]
+    if not matches:
+        matches = names  # single-platform NDK: use what is there
+    if len(matches) > 1:
+        machine = platform.machine().lower()
+        arch = {"amd64": "x86_64", "arm64": "aarch64", "aarch64": "aarch64"}.get(machine, machine)
+        alt = {"aarch64": "arm64", "arm64": "aarch64"}.get(arch)
+        exact = [n for n in matches if n.endswith("-" + arch) or (alt and n.endswith("-" + alt))]
+        if exact:
+            matches = exact
+    return pre / matches[0]
+
+
+def find_ndk(cli):
+    candidates = []
+    if cli:
+        candidates.append(Path(cli))
+    for var in ("ANDROID_NDK_HOME", "ANDROID_NDK_ROOT"):
+        if os.environ.get(var):
+            candidates.append(Path(os.environ[var]))
+    for root in sdk_roots():
+        ndk_dir = root / "ndk"
+        if ndk_dir.is_dir():
+            versions = [p for p in ndk_dir.iterdir() if p.is_dir()]
+            candidates.extend(sorted(versions, key=lambda p: version_key(p.name), reverse=True))
+    for cand in candidates:
+        host = pick_host_prebuilt(cand)
+        if host is None:
+            continue
+        cc = host / "bin" / ("clang++.exe" if IS_WIN else "clang++")
+        if cc.is_file() and (host / "sysroot").is_dir():
+            return cand, host, cc
+    die("Android NDK not found. Pass --ndk <dir>, set ANDROID_NDK_HOME, or "
+        "install it inside an Android SDK (tried: %s)"
+        % ", ".join(str(c) for c in candidates) or "nothing")
+
+
+def find_build_tools(cli):
+    candidates = []
+    if cli:
+        candidates.append(Path(cli))
+    if os.environ.get("ANDROID_BUILD_TOOLS"):
+        candidates.append(Path(os.environ["ANDROID_BUILD_TOOLS"]))
+    for root in sdk_roots():
+        bt_dir = root / "build-tools"
+        if bt_dir.is_dir():
+            versions = [p for p in bt_dir.iterdir() if p.is_dir()]
+            candidates.extend(sorted(versions, key=lambda p: version_key(p.name), reverse=True))
+    zipalign = "zipalign.exe" if IS_WIN else "zipalign"
+    apksigner = "apksigner.bat" if IS_WIN else "apksigner"
+    for cand in candidates:
+        if (cand / zipalign).is_file() and (cand / apksigner).is_file():
+            return cand, cand / zipalign, cand / apksigner
+    die("Android Build-Tools not found (need zipalign + apksigner). Pass "
+        "--build-tools <dir> or set ANDROID_BUILD_TOOLS (tried: %s)"
+        % ", ".join(str(c) for c in candidates) or "nothing")
+
+
+def find_java_tool(name):
+    found = shutil.which(name)
+    if found:
+        return Path(found)
+    java_home = os.environ.get("JAVA_HOME")
+    if java_home:
+        p = Path(java_home) / "bin" / (name + (".exe" if IS_WIN else ""))
+        if p.is_file():
+            return p
+    return None
+
+
+# ------------------------------------------------------------------- steps
+
+def sanity_check_apk(apk):
+    with zipfile.ZipFile(apk) as z:
+        names = set(z.namelist())
+    missing = [n for n in ("AndroidManifest.xml", "classes.dex",
+                           "lib/armeabi-v7a/libdanmakudeath.so") if n not in names]
+    if missing:
+        die("%s does not look like the original Danmaku Death APK "
+            "(missing %s)" % (apk, ", ".join(missing)))
+
+
+def extract(apk):
+    if EXTRACTED.exists():
+        shutil.rmtree(EXTRACTED)
+    print("[2/6] extracting %s -> %s" % (apk, EXTRACTED))
+    with zipfile.ZipFile(apk) as z:
+        try:
+            z.extractall(EXTRACTED, filter="data")  # Python >= 3.12
+        except TypeError:
+            z.extractall(EXTRACTED)
+
+
+def compile_native(host, cc):
+    print("[3/6] compiling arm64-v8a native library")
+    so = NATIVE / "arm64-v8a" / "libdanmakudeath.so"
+    so.parent.mkdir(parents=True, exist_ok=True)
+    run([cc,
+         "--target=aarch64-linux-android%d" % ANDROID_API,
+         "--sysroot=%s" % (host / "sysroot"),
+         "-shared", "-fPIC", "-O2", "-fno-exceptions", "-fno-rtti",
+         "-Wall", "-Wextra", "-Wno-unused-parameter",
+         "-static-libstdc++", "-Wl,--exclude-libs,ALL",
+         "-Wl,-soname,libdanmakudeath.so",
+         "-o", so,
+         ROOT / "port" / "libdanmakudeath.cpp",
+         ROOT / "work" / "texcoords.cpp",
+         "-lGLESv1_CM", "-lm"])
+    return so
+
+
+def make_keystore():
+    if KEYSTORE.exists():
+        return
+    print("[4/6] generating debug keystore %s" % KEYSTORE)
+    keytool = find_java_tool("keytool")
+    if keytool is None:
+        die("keytool not found — install a JDK (or set JAVA_HOME) so the "
+            "debug keystore can be generated, or place your own keystore at %s" % KEYSTORE)
+    run([keytool, "-genkeypair", "-keystore", KEYSTORE,
+         "-storepass", "android", "-keypass", "android",
+         "-alias", "androiddebugkey", "-keyalg", "RSA", "-keysize", "2048",
+         "-validity", "10000", "-dname", "CN=Android Debug,O=Android,C=US"])
+
+
+def package(so, apksigner, zipalign):
+    print("[5/6] assembling APK")
+    unsigned = BUILD / "danmaku_death-unsigned-arm64.apk"
+    aligned = BUILD / "danmaku_death-aligned-arm64.apk"
+    signed = BUILD / "danmaku_death-arm64.apk"
+    env = dict(os.environ, DD_ORIGINAL_APK=str(ORIGINAL_APK))
+    run([sys.executable, ROOT / "work" / "make_apk.py", unsigned,
+         "arm64-v8a=%s" % so], env=env)
+
+    print("[6/6] zipalign + sign + verify")
+    run([zipalign, "-f", "-p", "4", unsigned, aligned])
+    run([apksigner, "sign",
+         "--ks", KEYSTORE,
+         "--ks-pass", "pass:android", "--key-pass", "pass:android",
+         "--ks-key-alias", "androiddebugkey",
+         "--v1-signing-enabled", "true",
+         "--v2-signing-enabled", "true",
+         "--v3-signing-enabled", "true",
+         "--out", signed, aligned])
+    run([apksigner, "verify", "--print-certs", signed])
+    return signed
+
+
+def main():
+    global ORIGINAL_APK
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("apk", nargs="?", default=ROOT / "danmaku_death.apk",
+                    help="original unmodified APK (default: %(default)s)")
+    ap.add_argument("--ndk", help="Android NDK directory")
+    ap.add_argument("--build-tools", help="Android SDK build-tools directory")
+    args = ap.parse_args()
+
+    ORIGINAL_APK = Path(args.apk).resolve()
+    if not ORIGINAL_APK.is_file():
+        die("original APK not found: %s\nPlace the unmodified danmaku_death.apk "
+            "next to build.py or pass its path as the first argument." % ORIGINAL_APK)
+
+    print("[1/6] locating toolchain")
+    ndk, host, cc = find_ndk(args.ndk)
+    bt_dir, zipalign, apksigner = find_build_tools(args.build_tools)
+    print("  NDK:        %s" % ndk)
+    print("  build-tools: %s" % bt_dir)
+    if find_java_tool("java") is None:
+        die("java not found on PATH or JAVA_HOME — needed by apksigner "
+            "(install a JRE/JDK)")
+
+    BUILD.mkdir(exist_ok=True)
+    sanity_check_apk(ORIGINAL_APK)
+    extract(ORIGINAL_APK)
+    so = compile_native(host, cc)
+    make_keystore()
+    signed = package(so, apksigner, zipalign)
+    print("\ndone: %s (%d bytes)" % (signed, signed.stat().st_size))
+    print("install with: adb install -r -d %s" % signed)
+
+
+if __name__ == "__main__":
+    main()
