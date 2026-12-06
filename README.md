@@ -51,8 +51,12 @@ The script, in order:
 2. extracts the original APK into `build/extracted`;
 3. compiles `src/libdanmakudeath.cpp` + `src/texcoords.cpp` with the NDK
    clang for `aarch64-linux-android23` into `build/native/arm64-v8a/`;
-4. generates `build/debug.keystore` if it does not exist yet
-   (alias/pass `androiddebugkey` / `android`);
+4. resolves the signing keystore — `--keystore` flag, else a per-user cache
+   that is generated on first run and reused on every later build (stable key
+   on one machine): `%LOCALAPPDATA%\danmaku-death-neo` (Windows),
+   `~/.local/share/danmaku-death-neo` (Linux),
+   `~/Library/Application Support/danmaku-death-neo` (macOS);
+   alias/pass `androiddebugkey` / `android`;
 5. repacks the APK with `scripts/make_apk.py`: new `arm64-v8a` library, the
    original `armeabi-v7a` library kept as fallback, obsolete `armeabi` /
    `mips` / `x86` libraries dropped, `targetSdkVersion` raised 8 → 28
@@ -73,8 +77,7 @@ adb install -r -d build/danmaku_death-arm64.apk
 The APK is signed with the generated debug key, so it does **not** upgrade over
 a Play Store install of the original (different signing key) and does not share
 its data — uninstall the store version first if present. To sign with your own
-key, replace `build/debug.keystore` (or adjust the signing options in
-`build.py`).
+key, pass `--keystore path/to/keystore`.
 
 If the device already has a build signed with a *different* key, `adb install
 -r` fails with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`. To update in place and

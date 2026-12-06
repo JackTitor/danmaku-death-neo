@@ -2,7 +2,7 @@
 """Danmaku Death Neo — repack the original APK with the rebuilt arm64 library.
 
 usage:
-    python build.py [ORIGINAL_APK] [--ndk DIR] [--build-tools DIR]
+    python build.py [ORIGINAL_APK] [--ndk DIR] [--build-tools DIR] [--keystore PATH]
 
 ORIGINAL_APK is the original, unmodified danmaku_death.apk; it defaults to
 danmaku_death.apk at the repository root.
@@ -15,6 +15,11 @@ Prerequisites:
     ANDROID_BUILD_TOOLS, or auto-detected under the Android SDK.
   * A Java runtime (apksigner) and a JDK keytool (generates the debug
     keystore on the first build). Found on PATH or via JAVA_HOME.
+
+Signing keystore: --keystore flag, or a per-user cache that is generated on
+first run and reused on every later build (stable key on one build machine):
+%LOCALAPPDATA%\\danmaku-death-neo (Windows), ~/.local/share/danmaku-death-neo
+(Linux), ~/Library/Application Support/danmaku-death-neo (macOS).
 
 All build artifacts go to build/ at the repository root. The result is
 build/danmaku_death-arm64.apk (arm64-v8a + the original armeabi-v7a
@@ -36,7 +41,6 @@ ROOT = Path(__file__).resolve().parent
 BUILD = ROOT / "build"
 EXTRACTED = BUILD / "extracted"
 NATIVE = BUILD / "native"
-KEYSTORE = BUILD / "debug.keystore"
 
 ANDROID_API = 23  # min API level the native library is built for
 IS_WIN = sys.platform == "win32"
@@ -202,21 +206,42 @@ def compile_native(host, cc):
     return so
 
 
-def make_keystore():
-    if KEYSTORE.exists():
+def cache_keystore():
+    """Per-user keystore cache: stable signing key on this build machine,
+    surviving wipes of the gitignored build/ directory."""
+    if IS_WIN:
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+    return base / "danmaku-death-neo" / "debug.keystore"
+
+
+def resolve_keystore(explicit):
+    """--keystore flag, else the per-user cache."""
+    if explicit:
+        return Path(explicit).resolve()
+    return cache_keystore()
+
+
+def make_keystore(keystore):
+    if keystore.exists():
+        print("[4/6] keystore: %s (existing)" % keystore)
         return
-    print("[4/6] generating debug keystore %s" % KEYSTORE)
+    print("[4/6] generating debug keystore %s" % keystore)
     keytool = find_java_tool("keytool")
     if keytool is None:
         die("keytool not found — install a JDK (or set JAVA_HOME) so the "
-            "debug keystore can be generated, or place your own keystore at %s" % KEYSTORE)
-    run([keytool, "-genkeypair", "-keystore", KEYSTORE,
+            "debug keystore can be generated, or place your own keystore at %s" % keystore)
+    keystore.parent.mkdir(parents=True, exist_ok=True)
+    run([keytool, "-genkeypair", "-keystore", keystore,
          "-storepass", "android", "-keypass", "android",
          "-alias", "androiddebugkey", "-keyalg", "RSA", "-keysize", "2048",
          "-validity", "10000", "-dname", "CN=Android Debug,O=Android,C=US"])
 
 
-def package(so, apksigner, zipalign):
+def package(so, apksigner, zipalign, keystore):
     print("[5/6] assembling APK")
     unsigned = BUILD / "danmaku_death-unsigned-arm64.apk"
     aligned = BUILD / "danmaku_death-aligned-arm64.apk"
@@ -228,7 +253,7 @@ def package(so, apksigner, zipalign):
     print("[6/6] zipalign + sign + verify")
     run([zipalign, "-f", "-p", "4", unsigned, aligned])
     run([apksigner, "sign",
-         "--ks", KEYSTORE,
+         "--ks", keystore,
          "--ks-pass", "pass:android", "--key-pass", "pass:android",
          "--ks-key-alias", "androiddebugkey",
          "--v1-signing-enabled", "true",
@@ -246,6 +271,9 @@ def main():
                     help="original unmodified APK (default: %(default)s)")
     ap.add_argument("--ndk", help="Android NDK directory")
     ap.add_argument("--build-tools", help="Android SDK build-tools directory")
+    ap.add_argument("--keystore",
+                    help="signing keystore (default: the per-user cache, "
+                         "generated on first run)")
     args = ap.parse_args()
 
     ORIGINAL_APK = Path(args.apk).resolve()
@@ -266,8 +294,9 @@ def main():
     sanity_check_apk(ORIGINAL_APK)
     extract(ORIGINAL_APK)
     so = compile_native(host, cc)
-    make_keystore()
-    signed = package(so, apksigner, zipalign)
+    keystore = resolve_keystore(args.keystore)
+    make_keystore(keystore)
+    signed = package(so, apksigner, zipalign, keystore)
     print("\ndone: %s (%d bytes)" % (signed, signed.stat().st_size))
     print("install with: adb install -r -d %s" % signed)
 
