@@ -75,3 +75,9 @@ a Play Store install of the original (different signing key) and does not share
 its data — uninstall the store version first if present. To sign with your own
 key, replace `build/debug.keystore` (or adjust the signing options in
 `build.py`).
+
+If the device already has a build signed with a *different* key, `adb install
+-r` fails with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`. To update in place and
+keep the app's data (saves), sign with the keystore of the existing install:
+drop it in as `build/debug.keystore` before building — the script skips
+keystore generation when the file already exists.
