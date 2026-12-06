@@ -13,10 +13,10 @@ resources, assets — stays byte-identical to the original.
 | path | what |
 | --- | --- |
 | `build.py` | cross-platform build script (Windows / Linux / macOS), Python stdlib only |
-| `port/libdanmakudeath.cpp` | the arm64 re-implementation of the native renderer |
-| `work/texcoords.cpp` | generated texcoord table extracted from the original library |
-| `work/make_apk.py` | assembles the repacked APK (manifest patch, lib swap, original compression) |
-| `work/axml.py` | Android binary-XML reader/writer used by `make_apk.py` |
+| `src/libdanmakudeath.cpp` | the arm64 re-implementation of the native renderer |
+| `src/texcoords.cpp` | generated texcoord table extracted from the original library |
+| `scripts/make_apk.py` | assembles the repacked APK (manifest patch, lib swap, original compression) |
+| `scripts/axml.py` | Android binary-XML reader/writer used by `make_apk.py` |
 | `IDEA.md` | project goal |
 | `investigation/` | local reverse-engineering workspace (decompilation, notes, experiments) — not committed |
 | `build/` | all build artifacts — generated, not committed |
@@ -49,11 +49,11 @@ The script, in order:
 
 1. locates the NDK, Build-Tools and Java, and sanity-checks the input APK;
 2. extracts the original APK into `build/extracted`;
-3. compiles `port/libdanmakudeath.cpp` + `work/texcoords.cpp` with the NDK
+3. compiles `src/libdanmakudeath.cpp` + `src/texcoords.cpp` with the NDK
    clang for `aarch64-linux-android23` into `build/native/arm64-v8a/`;
 4. generates `build/debug.keystore` if it does not exist yet
    (alias/pass `androiddebugkey` / `android`);
-5. repacks the APK with `work/make_apk.py`: new `arm64-v8a` library, the
+5. repacks the APK with `scripts/make_apk.py`: new `arm64-v8a` library, the
    original `armeabi-v7a` library kept as fallback, obsolete `armeabi` /
    `mips` / `x86` libraries dropped, `targetSdkVersion` raised 8 → 28
    (Android 14+ refuses to install lower), optional

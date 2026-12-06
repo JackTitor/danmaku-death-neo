@@ -5,7 +5,7 @@ usage:
     python build.py [ORIGINAL_APK] [--ndk DIR] [--build-tools DIR]
 
 ORIGINAL_APK is the original, unmodified danmaku_death.apk; it defaults to
-danmaku_death.apk next to this script.
+danmaku_death.apk at the repository root.
 
 Prerequisites:
   * Python 3.8+ (stdlib only)
@@ -16,7 +16,7 @@ Prerequisites:
   * A Java runtime (apksigner) and a JDK keytool (generates the debug
     keystore on the first build). Found on PATH or via JAVA_HOME.
 
-All build artifacts go to build/ next to this script. The result is
+All build artifacts go to build/ at the repository root. The result is
 build/danmaku_death-arm64.apk (arm64-v8a + the original armeabi-v7a
 fallback, original classes.dex and resources).
 
@@ -196,8 +196,8 @@ def compile_native(host, cc):
          "-static-libstdc++", "-Wl,--exclude-libs,ALL",
          "-Wl,-soname,libdanmakudeath.so",
          "-o", so,
-         ROOT / "port" / "libdanmakudeath.cpp",
-         ROOT / "work" / "texcoords.cpp",
+         ROOT / "src" / "libdanmakudeath.cpp",
+         ROOT / "src" / "texcoords.cpp",
          "-lGLESv1_CM", "-lm"])
     return so
 
@@ -222,7 +222,7 @@ def package(so, apksigner, zipalign):
     aligned = BUILD / "danmaku_death-aligned-arm64.apk"
     signed = BUILD / "danmaku_death-arm64.apk"
     env = dict(os.environ, DD_ORIGINAL_APK=str(ORIGINAL_APK))
-    run([sys.executable, ROOT / "work" / "make_apk.py", unsigned,
+    run([sys.executable, ROOT / "scripts" / "make_apk.py", unsigned,
          "arm64-v8a=%s" % so], env=env)
 
     print("[6/6] zipalign + sign + verify")
@@ -251,7 +251,7 @@ def main():
     ORIGINAL_APK = Path(args.apk).resolve()
     if not ORIGINAL_APK.is_file():
         die("original APK not found: %s\nPlace the unmodified danmaku_death.apk "
-            "next to build.py or pass its path as the first argument." % ORIGINAL_APK)
+            "at the repository root or pass its path as the first argument." % ORIGINAL_APK)
 
     print("[1/6] locating toolchain")
     ndk, host, cc = find_ndk(args.ndk)

@@ -2,4 +2,4 @@
 * text=auto
 
 # Generated on Windows with CRLF line endings; keep byte-identical.
-work/texcoords.cpp -text
+src/texcoords.cpp -text
