@@ -2,7 +2,7 @@
 """Danmaku Death Neo — repack the original APK with the rebuilt arm64 library.
 
 usage:
-    python build.py [ORIGINAL_APK] [--ndk DIR] [--build-tools DIR] [--keystore PATH]
+    python build.py [ORIGINAL_APK] [--ndk DIR] [--build-tools DIR] [--keystore PATH] [--hz {60,120}]
 
 ORIGINAL_APK is the original, unmodified danmaku_death.apk; it defaults to
 danmaku_death.apk at the repository root.
@@ -23,7 +23,9 @@ first run and reused on every later build (stable key on one build machine):
 
 All build artifacts go to build/ at the repository root. The result is
 build/danmaku_death-arm64.apk (arm64-v8a + the original armeabi-v7a
-fallback, original classes.dex and resources).
+fallback, original classes.dex and resources). --hz 120 patches
+classes.dex instead (v.e = 120 + fixed-timestep driver, scripts/dexpatch.py)
+and produces build/danmaku_death-arm64-120hz.apk.
 
 Runs on Windows, Linux and macOS.
 """
@@ -241,14 +243,17 @@ def make_keystore(keystore):
          "-validity", "10000", "-dname", "CN=Android Debug,O=Android,C=US"])
 
 
-def package(so, apksigner, zipalign, keystore):
+def package(so, apksigner, zipalign, keystore, dex=None, suffix=""):
     print("[5/6] assembling APK")
-    unsigned = BUILD / "danmaku_death-unsigned-arm64.apk"
-    aligned = BUILD / "danmaku_death-aligned-arm64.apk"
-    signed = BUILD / "danmaku_death-arm64.apk"
+    unsigned = BUILD / ("danmaku_death-unsigned-arm64%s.apk" % suffix)
+    aligned = BUILD / ("danmaku_death-aligned-arm64%s.apk" % suffix)
+    signed = BUILD / ("danmaku_death-arm64%s.apk" % suffix)
     env = dict(os.environ, DD_ORIGINAL_APK=str(ORIGINAL_APK))
-    run([sys.executable, ROOT / "scripts" / "make_apk.py", unsigned,
-         "arm64-v8a=%s" % so], env=env)
+    cmd = [sys.executable, ROOT / "scripts" / "make_apk.py", unsigned,
+           "arm64-v8a=%s" % so]
+    if dex:
+        cmd.append("dex=%s" % dex)
+    run(cmd, env=env)
 
     print("[6/6] zipalign + sign + verify")
     run([zipalign, "-f", "-p", "4", unsigned, aligned])
@@ -274,6 +279,10 @@ def main():
     ap.add_argument("--keystore",
                     help="signing keystore (default: the per-user cache, "
                          "generated on first run)")
+    ap.add_argument("--hz", choices=["60", "120"], default="60",
+                    help="simulation rate: 60 = original frame-coupled build; "
+                         "120 = patched build (v.e = 120 + fixed-timestep "
+                         "driver via scripts/dexpatch.py)")
     args = ap.parse_args()
 
     ORIGINAL_APK = Path(args.apk).resolve()
@@ -294,9 +303,17 @@ def main():
     sanity_check_apk(ORIGINAL_APK)
     extract(ORIGINAL_APK)
     so = compile_native(host, cc)
+    dex = None
+    suffix = ""
+    if args.hz == "120":
+        dex = BUILD / "classes-120hz.dex"
+        print("[3b/6] patching classes.dex for 120 Hz")
+        run([sys.executable, ROOT / "scripts" / "dexpatch.py",
+             EXTRACTED / "classes.dex", dex])
+        suffix = "-120hz"
     keystore = resolve_keystore(args.keystore)
     make_keystore(keystore)
-    signed = package(so, apksigner, zipalign, keystore)
+    signed = package(so, apksigner, zipalign, keystore, dex=dex, suffix=suffix)
     print("\ndone: %s (%d bytes)" % (signed, signed.stat().st_size))
     print("install with: adb install -r -d %s" % signed)
 
