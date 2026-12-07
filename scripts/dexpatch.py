@@ -1,0 +1,452 @@
+"""Patch classes.dex for the 120 Hz port: fps constant + decoupled driver.
+
+Two size-preserving edits:
+
+1. v.<clinit>: `const/16 v0, #60` -> `#120` (v.e, the simulation rate).
+2. GameBase.onDrawFrame: the scheduling block (code units 0x0047..0x00f3)
+   is replaced with a fixed-timestep driver (see below).
+
+The original GameBase.onDrawFrame does, once per vsync:
+
+    c();                       // advance one simulation tick (w++)
+    scene.a(gl);               // update + emit draw list
+    ab.d();                    // fade overlay
+    nativeOnDrawFrame();       // present
+
+so the simulation always runs at the presentation rate (capped near 60 Hz by
+the Thread.sleep above it).
+
+This patch replaces only the scheduling block of onDrawFrame (code units
+0x0047..0x00f3) with a fixed-timestep driver:
+
+    now = uptimeMillis();
+    if (v == 0) { v = now; w = 0; }
+    for (int n = 0; n < 4; n++) {
+        target = v + w * 1000 / v.e;
+        if (now < target) break;
+        c(); y++; c/a.a(); if (m != null) m.a(gl); ab.d();
+        now = uptimeMillis();
+    }
+    if (!x) nativeOnDrawFrame();
+
+The simulation therefore advances 1000/v.e times per second of wall clock while
+GLSurfaceView presents on every vsync, at whatever rate the panel runs.
+
+The rest of the method (texture create/delete bookkeeping at 0x0004..0x0046 and
+0x00f4..0x0188) is left byte-identical, and the new block is padded to the same
+173 code units, so no offset in the file moves.
+
+usage: dexpatch.py <in.dex> <out.dex>
+"""
+
+import hashlib
+import struct
+import sys
+import zlib
+
+# --- ids taken from dexdump of the original classes.dex ---------------------
+M_UPTIME = 0x010C          # Landroid/os/SystemClock;.uptimeMillis:()J
+M_GAMEBASE_C = 0x03B2      # Ljakiganicsystems/danmakudeath/GameBase;.c:()V
+M_CA_BEGIN = 0x0946        # Ljakiganicsystems/danmakudeath/c/a;.a:()V
+M_AB_D = 0x0461            # Ljakiganicsystems/danmakudeath/ab;.d:()V
+M_AY_DRAW = 0x057E         # Ljakiganicsystems/danmakudeath/ay;.a:(GL10)V
+M_NATIVE_DRAW = 0x03CA     # Ljakiganicsystems/danmakudeath/JniBridge;.nativeOnDrawFrame:()V
+
+F_V = 0x012C               # GameBase.v:J     schedule anchor (uptimeMillis)
+F_W = 0x012D               # GameBase.w:J     ticks since anchor
+F_X = 0x012E               # GameBase.x:Z     paused (instance)
+F_Y = 0x012F               # GameBase.y:I     ticks in current second
+F_Z = 0x0130               # GameBase.z:I     ticks in current second
+F_A = 0x0116               # GameBase.A:J     1 Hz clock
+F_M = 0x0123               # GameBase.m:Lay;  current scene
+F_G = 0x011D               # GameBase.g:LGL10; gl object
+F_FPS = 0x0B8F             # v.e:I            frames per second
+
+REGION_START = 0x0047
+REGION_END = 0x00F4        # exclusive
+TICK_BUDGET = 4
+
+
+# ---------------------------------------------------------------------------
+# Dalvik assembler (only the formats this patch needs)
+# ---------------------------------------------------------------------------
+
+class Asm:
+    def __init__(self):
+        self.units = []
+        self.labels = {}
+        self.fixups = []       # (unit_index, label)
+
+    # -- emitting ----------------------------------------------------------
+    def _emit(self, *units):
+        self.units.extend(u & 0xFFFF for u in units)
+
+    def label(self, name):
+        assert name not in self.labels
+        self.labels[name] = len(self.units)
+
+    def _branch(self, *units, label):
+        self.fixups.append((len(self.units) + len(units) - 1, label))
+        self._emit(*units)
+
+    # -- instructions ------------------------------------------------------
+    def nop(self):
+        self._emit(0x0000)
+
+    def return_void(self):
+        self._emit(0x000E)
+
+    def move_result_wide(self, a):
+        self._emit(0x000B | (a << 8))
+
+    def move_result_object(self, a):
+        self._emit(0x000C | (a << 8))
+
+    def const4(self, a, lit):
+        self._emit(0x0012 | (a << 8) | ((lit & 0xF) << 12))
+
+    def const16(self, a, lit):
+        self._emit(0x0013 | (a << 8), lit)
+
+    def const_wide16(self, a, lit):
+        self._emit(0x0016 | (a << 8), lit)
+
+    def goto(self, label):
+        self._branch(0x0029, 0, label=label)          # goto/16
+
+    def if_z(self, op, a, label):
+        self._branch(op | (a << 8), 0, label=label)
+
+    def if_2(self, op, a, b, label):
+        self._branch(op | (a << 8) | (b << 12), 0, label=label)
+
+    def cmp_long(self, a, b, c):
+        self._emit(0x0031 | (a << 8), b | (c << 8))
+
+    def iget(self, a, b, field):
+        self._emit(0x0052 | (a << 8) | (b << 12), field)
+
+    def iget_wide(self, a, b, field):
+        self._emit(0x0053 | (a << 8) | (b << 12), field)
+
+    def iget_boolean(self, a, b, field):
+        self._emit(0x0055 | (a << 8) | (b << 12), field)
+
+    def iput_wide(self, a, b, field):
+        self._emit(0x005A | (a << 8) | (b << 12), field)
+
+    def sget(self, a, field):
+        self._emit(0x0060 | (a << 8), field)
+
+    def sget_wide(self, a, field):
+        self._emit(0x0061 | (a << 8), field)
+
+    def sget_object(self, a, field):
+        self._emit(0x0062 | (a << 8), field)
+
+    def sput(self, a, field):
+        self._emit(0x0067 | (a << 8), field)
+
+    def sput_wide(self, a, field):
+        self._emit(0x0068 | (a << 8), field)
+
+    def invoke(self, op, regs, method):
+        n = len(regs)
+        r = list(regs) + [0] * (5 - n)
+        self._emit(op | (n << 12), method,
+                   r[0] | (r[1] << 4) | (r[2] << 8) | (r[3] << 12))
+
+    def invoke_static(self, method, regs=()):
+        self.invoke(0x0071, regs, method)
+
+    def invoke_direct(self, method, regs=()):
+        self.invoke(0x0070, regs, method)
+
+    def invoke_virtual(self, method, regs=()):
+        self.invoke(0x006E, regs, method)
+
+    def int_to_long(self, a, b):
+        self._emit(0x0081 | (a << 8) | (b << 12))
+
+    def add_int_2addr(self, a, b):
+        # add-int/2addr is 12x: one unit, A = dest = lhs, B = rhs
+        self._emit(0x00B0 | (a << 8) | (b << 12))
+
+    def add_int_lit8(self, a, b, lit):
+        # 22b: unit0 = op|AA<<8, unit1 = BB | (CC<<8)
+        self._emit(0x00D8 | (a << 8), b | ((lit & 0xFF) << 8))
+
+    def add_long_2addr(self, a, b):
+        self._emit(0x00BB | (a << 8) | (b << 12))
+
+    def mul_long_2addr(self, a, b):
+        self._emit(0x00BD | (a << 8) | (b << 12))
+
+    def div_long_2addr(self, a, b):
+        self._emit(0x00BE | (a << 8) | (b << 12))
+
+    # -- resolving ---------------------------------------------------------
+    def assemble(self):
+        for idx, name in self.fixups:
+            target = self.labels[name]
+            # Branch offsets are relative to the branch instruction itself,
+            # which is the unit before the offset word (idx).
+            off = target - (idx - 1)
+            assert -32768 <= off <= 32767, (name, off)
+            self.units[idx] = off & 0xFFFF
+        return self.units
+
+
+def build_block():
+    a = Asm()
+
+    # 1 Hz HUD clock (byte-identical to the original 0x0047..0x005f)
+    a.invoke_static(M_UPTIME)
+    a.move_result_wide(0)
+    a.sget_wide(2, F_A)
+    a.const_wide16(4, 1000)
+    a.add_long_2addr(2, 4)
+    a.cmp_long(0, 0, 2)
+    a.if_z(0x3A, 0, "hud_done")            # if-ltz: now < A+1000 -> keep
+    a.const4(0, 0)
+    a.sput(0, F_Y)
+    a.const4(0, 0)
+    a.sput(0, F_Z)
+    a.sget_wide(0, F_A)
+    a.const_wide16(2, 1000)
+    a.add_long_2addr(0, 2)
+    a.sput_wide(0, F_A)
+    a.label("hud_done")
+
+    # paused (x != 0): the original returns before ticking or presenting
+    a.iget_boolean(0, 9, F_X)
+    a.if_z(0x39, 0, "done")                # if-nez: x -> return
+
+    # anchor the schedule on first use (v == 0)
+    a.invoke_static(M_UPTIME)
+    a.move_result_wide(0)
+    a.iget_wide(2, 9, F_V)
+    a.const_wide16(4, 0)
+    a.cmp_long(6, 2, 4)
+    a.if_z(0x39, 6, "init")                # if-nez: v != 0 -> already anchored
+    a.iput_wide(0, 9, F_V)
+    a.iput_wide(4, 9, F_W)
+    a.label("init")
+    a.const4(8, 0)
+    a.label("loop")
+
+    # target = v + w * 1000 / fps ; if (now < target) present
+    a.invoke_static(M_UPTIME)
+    a.move_result_wide(0)
+    a.iget_wide(2, 9, F_W)
+    a.const_wide16(4, 1000)
+    a.mul_long_2addr(2, 4)
+    a.sget(4, F_FPS)
+    a.int_to_long(4, 4)
+    a.div_long_2addr(2, 4)
+    a.iget_wide(4, 9, F_V)
+    a.add_long_2addr(2, 4)
+    a.cmp_long(4, 0, 2)
+    a.if_z(0x3A, 4, "present")             # if-ltz: now < target
+
+    a.const4(6, TICK_BUDGET)
+    a.if_2(0x35, 8, 6, "present")          # if-ge: n >= 4
+
+    # one simulation tick
+    a.invoke_direct(M_GAMEBASE_C, (9,))
+    a.sget(0, F_Y)
+    a.const4(1, 1)
+    a.add_int_2addr(0, 1)
+    a.sput(0, F_Y)
+    a.invoke_static(M_CA_BEGIN)
+    a.sget_object(0, F_M)
+    a.if_z(0x38, 0, "no_scene")            # if-eqz: m == null
+    a.sget_object(0, F_M)
+    a.sget_object(1, F_G)
+    a.invoke_virtual(M_AY_DRAW, (0, 1))
+    a.label("no_scene")
+    a.invoke_static(M_AB_D)
+    a.add_int_lit8(8, 8, 1)
+    a.goto("loop")
+
+    # present whatever the last tick emitted; duplicated frames are free
+    a.label("present")
+    a.invoke_static(M_NATIVE_DRAW)
+    a.label("done")
+    a.return_void()
+
+    return a.assemble()
+
+
+# ---------------------------------------------------------------------------
+# DEX reading
+# ---------------------------------------------------------------------------
+
+def u2(data, off):
+    return struct.unpack_from("<H", data, off)[0]
+
+
+def u4(data, off):
+    return struct.unpack_from("<I", data, off)[0]
+
+
+def uleb(data, off):
+    result = shift = 0
+    while True:
+        b = data[off]
+        off += 1
+        result |= (b & 0x7F) << shift
+        if not b & 0x80:
+            return result, off
+        shift += 7
+
+
+def string(data, idx, header):
+    soff = u4(data, header["string_ids_off"] + idx * 4)
+    _, p = uleb(data, soff)          # utf16 length
+    end = data.index(b"\0", p)
+    return data[p:end].decode("utf-8", "replace")
+
+
+def parse_header(data):
+    magic = data[:8]
+    assert magic.startswith(b"dex\n"), "not a dex file"
+    return {
+        "file_size": u4(data, 32),
+        "string_ids_size": u4(data, 56),
+        "string_ids_off": u4(data, 60),
+        "type_ids_size": u4(data, 64),
+        "type_ids_off": u4(data, 68),
+        "method_ids_size": u4(data, 88),
+        "method_ids_off": u4(data, 92),
+        "class_defs_size": u4(data, 96),
+        "class_defs_off": u4(data, 100),
+    }
+
+
+def find_method(data, header, class_desc, method_name, proto_shorty_hint=None):
+    """Return (code_off, method_idx) for class_desc.method_name."""
+    for i in range(header["class_defs_size"]):
+        base = header["class_defs_off"] + i * 32
+        class_idx = u4(data, base)
+        type_idx = u2(data, header["type_ids_off"] + class_idx * 4)
+        if string(data, type_idx, header) != class_desc:
+            continue
+        class_data_off = u4(data, base + 24)
+        if not class_data_off:
+            continue
+        p = class_data_off
+        for _ in range(4):
+            _, p = uleb(data, p)
+        # static + instance fields are skipped by their encoded sizes
+        p = class_data_off
+        sf, p = uleb(data, p)
+        inf, p = uleb(data, p)
+        dm, p = uleb(data, p)
+        vm, p = uleb(data, p)
+        for _ in range(sf + inf):
+            _, p = uleb(data, p)
+            _, p = uleb(data, p)
+        for count in (dm, vm):
+            midx = 0
+            for _ in range(count):
+                diff, p = uleb(data, p)
+                _, p = uleb(data, p)
+                code_off, p = uleb(data, p)
+                midx += diff
+                mbase = header["method_ids_off"] + midx * 8
+                name_idx = u4(data, mbase + 4)
+                if string(data, name_idx, header) == method_name:
+                    return code_off, midx
+    raise SystemExit("method %s.%s not found" % (class_desc, method_name))
+
+
+def peek_code(data, code_off):
+    registers = u2(data, code_off)
+    ins = u2(data, code_off + 2)
+    outs = u2(data, code_off + 4)
+    tries = u2(data, code_off + 6)
+    debug_off = u4(data, code_off + 8)
+    insns_size = u4(data, code_off + 12)
+    insns_off = code_off + 16
+    return registers, ins, outs, tries, debug_off, insns_size, insns_off
+
+
+def patch_fps_constant(buf, header):
+    """v.e: 60 -> 120 in v.<clinit>. Size-preserving.
+
+    `const/16 v0, #60` is code units 0x0013, 0x003C; 120 fits in 16 bits
+    (0x78), so only the literal word changes — no offset in the file moves.
+    """
+    code_off, _ = find_method(buf, header, "Ljakiganicsystems/danmakudeath/v;",
+                              "<clinit>")
+    _, _, _, _, _, insns_size, insns_off = peek_code(buf, code_off)
+    hits = []
+    for i in range(insns_size):
+        if (u2(buf, insns_off + i * 2) == 0x0013          # const/16 v0
+                and u2(buf, insns_off + i * 2 + 2) == 0x003C):  # #60
+            hits.append(i)
+    if len(hits) != 1:
+        raise SystemExit("expected exactly 1 'const/16 v0, #60' in v.<clinit>, "
+                         "found %d" % len(hits))
+    i = hits[0]
+    struct.pack_into("<H", buf, insns_off + (i + 1) * 2, 0x0078)  # #120
+    print("v.<clinit>: const/16 v0, #60 -> #120 (unit 0x%04x)" % i)
+    return True
+
+
+def patch(data):
+    header = parse_header(data)
+    code_off, midx = find_method(
+        data, header, "Ljakiganicsystems/danmakudeath/GameBase;", "onDrawFrame")
+    registers, ins, outs, tries, debug_off, insns_size, insns_off = peek_code(data, code_off)
+    print("onDrawFrame: code_off=0x%x regs=%d ins=%d outs=%d tries=%d insns=%d"
+          % (code_off, registers, ins, outs, tries, insns_size))
+    assert insns_size == 404, "unexpected method size %d" % insns_size
+
+    block = build_block()
+    want = REGION_END - REGION_START
+    print("new block: %d code units, slot %d" % (len(block), want))
+    if len(block) > want:
+        raise SystemExit("replacement is %d units, does not fit %d" % (len(block), want))
+    block = block + [0x0000] * (want - len(block))
+
+    buf = bytearray(data)
+    patch_fps_constant(buf, header)
+    for i, unit in enumerate(block):
+        struct.pack_into("<H", buf, insns_off + (REGION_START + i) * 2, unit)
+
+    # The original try block covered the Thread.sleep at 0x0080..0x0083, which
+    # no longer exists. Keep the try_item (this dexdump rejects tries_size = 0)
+    # but move the protected range onto the HUD clock instructions at
+    # 0x0047..0x0053, which is a whole number of instructions and never throws.
+    # The handler becomes 'move-exception v0; return-void'; the old
+    # printStackTrace + goto into the middle of the new block is nop'ed out.
+    tries_off = insns_off + insns_size * 2
+    if insns_size & 1:
+        tries_off += 2
+    struct.pack_into("<IHH", buf, tries_off, REGION_START, 13, 1)
+    struct.pack_into("<H", buf, insns_off + 0x018A * 2, 0x000D)   # move-exception v0
+    struct.pack_into("<H", buf, insns_off + 0x018B * 2, 0x000E)   # return-void
+    for addr in range(0x018C, 0x0193):
+        struct.pack_into("<H", buf, insns_off + addr * 2, 0x0000)
+
+    # refresh checksum + signature
+    buf[12:32] = hashlib.sha1(bytes(buf[32:])).digest()
+    struct.pack_into("<I", buf, 8, zlib.adler32(bytes(buf[12:])) & 0xFFFFFFFF)
+    return bytes(buf)
+
+
+def main():
+    if len(sys.argv) != 3:
+        sys.exit("usage: dexpatch.py <in.dex> <out.dex>")
+    with open(sys.argv[1], "rb") as f:
+        data = f.read()
+    out = patch(data)
+    with open(sys.argv[2], "wb") as f:
+        f.write(out)
+    print("wrote %s (%d bytes)" % (sys.argv[2], len(out)))
+
+
+if __name__ == "__main__":
+    main()
