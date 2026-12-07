@@ -1,10 +1,15 @@
-"""Patch classes.dex for the 120 Hz port: fps constant + decoupled driver.
+"""Patch classes.dex for the 120 Hz port: fps constant + decoupled driver + rescale.
 
-Two size-preserving edits:
+Size-preserving edits:
 
 1. v.<clinit>: `const/16 v0, #60` -> `#120` (v.e, the simulation rate).
 2. GameBase.onDrawFrame: the scheduling block (code units 0x0047..0x00f3)
    is replaced with a fixed-timestep driver (see below).
+3. Frame->time divisors: every `int-to-double(frameCounter) / 60.0` is
+   re-pointed at `120.0` so time-derived quantities advance at the correct
+   real-time rate once the simulation ticks twice as often (see
+   FRAME_TIME_DIVISORS below; the other `double 60.0` sites in the dex are
+   amplitude/angle/bound scalings and are deliberately left alone).
 
 The original GameBase.onDrawFrame does, once per vsync:
 
@@ -65,6 +70,33 @@ F_FPS = 0x0B8F             # v.e:I            frames per second
 REGION_START = 0x0047
 REGION_END = 0x00F4        # exclusive
 TICK_BUDGET = 4
+
+# --- Task 5: frame->time divisors (double 60.0 -> 120.0) --------------------
+# Every entry below was verified against investigation/work/classes.dis: the
+# numerator is an int-to-double of an int frame counter and the divisor is the
+# double literal 60.0 (const-wide/high16 #404e). The simulation now ticks at
+# 120/s, so the same real-time duration is reached after twice as many ticks;
+# dividing by 120.0 keeps every time-derived quantity at its 60 Hz rate.
+# 60.0 = 0x404E000000000000, 120.0 = 0x405E000000000000 -> only the high
+# 16-bit code unit changes (0x404E -> 0x405E), so the file size is unchanged.
+#
+# The dex contains 19 `const-wide/high16 #404e` sites in total. The other ten
+# are NOT frame->time conversions and are left untouched (see
+# rescale-report.md): seven are oscillation amplitudes (cos/sin(phase)*60.0 in
+# b/a.t, b/aa.t, b/u.t, b/y.t, b/w.t x2, b/y.f), one is a movement multiplier
+# (b/w.f), one is a rejection-sampling bound (b/v.f), one is the angle
+# Math.toRadians(60.0) in bb.<clinit>.
+FRAME_TIME_DIVISORS = [
+    (0x02BD0C, "ad.a(GL10)       ad.i / 60.0"),
+    (0x02BD48, "ad.a(GL10)       ad.i / 60.0"),
+    (0x02D326, "ae.a(GL10)       ae.i / 60.0"),
+    (0x02D362, "ae.a(GL10)       ae.i / 60.0"),
+    (0x03658E, "b.a.w.w()        (ad.a - 50) / 60.0"),
+    (0x05FF8E, "firstaniv/c.a    firstaniv/c.i / 60.0"),
+    (0x05FFCA, "firstaniv/c.a    firstaniv/c.i / 60.0"),
+    (0x063C1A, "j.c.a(GL10)      j.c.i / 60.0"),
+    (0x063C56, "j.c.a(GL10)      j.c.i / 60.0"),
+]
 
 
 # ---------------------------------------------------------------------------
@@ -395,6 +427,44 @@ def patch_fps_constant(buf, header):
     return True
 
 
+def patch_frame_time_divisors(buf):
+    """Re-point the frame->time divisors from 60.0 to 120.0 (Task 5).
+
+    Each site is `const-wide/high16 vN, #404e` (the double 60.0) used as the
+    divisor of an int-to-double frame counter. We change only the high 16-bit
+    code unit, 0x404E -> 0x405E (120.0), which is size-preserving. Before
+    patching we assert the opcode and the old immediate, and afterwards we
+    confirm no `#404e` divisor remains among the listed sites.
+    """
+    # Guard: the whole dex must contain exactly 19 const-wide/high16 #404e
+    # sites (the verified set). A different count means the dex drifted.
+    total = 0
+    for off in range(len(buf) - 3):
+        if buf[off] == 0x19 and u2(buf, off + 2) == 0x404E:
+            total += 1
+    if total != 19:
+        raise SystemExit("expected 19 const-wide/high16 #404e sites, found %d"
+                         % total)
+
+    patched = 0
+    for off, label in FRAME_TIME_DIVISORS:
+        if buf[off] != 0x19:
+            raise SystemExit("0x%06x: not const-wide/high16 (opcode 0x%02x)"
+                             % (off, buf[off]))
+        if u2(buf, off + 2) != 0x404E:
+            raise SystemExit("0x%06x: expected divisor #404e, found 0x%04x"
+                             % (off, u2(buf, off + 2)))
+        struct.pack_into("<H", buf, off + 2, 0x405E)   # 60.0 -> 120.0
+        patched += 1
+        print("divisor 0x%06x: 60.0 -> 120.0   (%s)" % (off, label))
+
+    if patched != len(FRAME_TIME_DIVISORS):
+        raise SystemExit("patched %d of %d divisors"
+                         % (patched, len(FRAME_TIME_DIVISORS)))
+    print("frame->time divisors rescaled: %d (exact, size-preserving)" % patched)
+    return patched
+
+
 def patch(data):
     header = parse_header(data)
     code_off, midx = find_method(
@@ -413,6 +483,7 @@ def patch(data):
 
     buf = bytearray(data)
     patch_fps_constant(buf, header)
+    patch_frame_time_divisors(buf)
     for i, unit in enumerate(block):
         struct.pack_into("<H", buf, insns_off + (REGION_START + i) * 2, unit)
 
