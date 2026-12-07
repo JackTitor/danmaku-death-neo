@@ -10,6 +10,10 @@ Size-preserving edits:
    real-time rate once the simulation ticks twice as often (see
    FRAME_TIME_DIVISORS below; the other `double 60.0` sites in the dex are
    amplitude/angle/bound scalings and are deliberately left alone).
+4. Frame-counted durations: the screen-fade durations (ab.d/.e/.f) and the
+   damage-flash ramp divisor + end threshold are doubled, because they are
+   counted in frames and the simulation now ticks twice as often (see
+   FADE_DURATIONS / FLASH_DIVISORS / FLASH_THRESHOLDS below).
 
 The original GameBase.onDrawFrame does, once per vsync:
 
@@ -96,6 +100,48 @@ FRAME_TIME_DIVISORS = [
     (0x05FFCA, "firstaniv/c.a    firstaniv/c.i / 60.0"),
     (0x063C1A, "j.c.a(GL10)      j.c.i / 60.0"),
     (0x063C56, "j.c.a(GL10)      j.c.i / 60.0"),
+]
+
+# --- Task 6: frame-counted durations (screen fade + damage flash) -----------
+# Unlike the frame->time divisors above, these are integer durations counted in
+# frames.  The simulation now ticks twice as often, so each duration is DOUBLED
+# (exact for these even values) to keep the same real-time length.  Every site
+# was verified against investigation/work/classes.dis and re-confirmed in the
+# patched dex with dexdump.
+#
+# Screen fade (class `ab`, static int fields .d/.e/.f).  `ab.b` is a per-frame
+# counter; alpha = ab.b*255/ab.X and the fade ends when ab.b > ab.f, so each
+# field is a frame count.  ab.f is initialised from the SAME `const/16 #20`
+# register as ab.d (the `sput v1, ab.f` at 0x02b530/0x02b578 re-uses v1), so
+# the two `#20` sites below rescale ab.d and ab.f together; the two `#10`
+# sites rescale ab.e.  Encoded as const/16 (opcode 0x13, 16-bit LE literal at
+# off+2); 20/40 and 10/20 all fit, so the edit is size-preserving.
+FADE_DURATIONS = [
+    (0x02B520, 20, 40, "ab.<clinit>  ab.d = 20, ab.f = 20"),
+    (0x02B528, 10, 20, "ab.<clinit>  ab.e = 10"),
+    (0x02B568, 20, 40, "ab.b()       ab.d = 20, ab.f = 20"),
+    (0x02B570, 10, 20, "ab.b()       ab.e = 10"),
+]
+
+# Damage-flash intensity: `counter * 170 / 40` in ad.a(GL10) and j.c.a(GL10),
+# gated by the hit-flash state (h == bf.f).  The counter ramps 0,1,2,... once
+# per frame, so the divisor sets the ramp rate; combined with the end threshold
+# below it also sets the peak.  Encoded as div-int/lit8 (opcode 0xdb); this dex
+# stores the 8-bit literal in the fourth byte (off+3), confirmed empirically.
+FLASH_DIVISORS = [
+    (0x02BD84, 40, 80, "ad.a(GL10)   ad.a * 170 / 40"),
+    (0x063C92, 40, 80, "j.c.a(GL10)  j.c.a * 170 / 40"),
+]
+
+# Damage-flash end thresholds: the flash ends when the per-frame counter
+# reaches 40 (`const/16 #40; if-ne`), in ad.b and j.c.b.  This is the SAME
+# 40-frame duration as the divisor above, encoded a second time.  Doubling only
+# the divisor would leave the flash half as long AND half as bright (peak would
+# be 40*170/80 = 85 instead of 170); both must be doubled together.  Encoded as
+# const/16 (opcode 0x13, 16-bit LE literal at off+2); 40/80 both fit.
+FLASH_THRESHOLDS = [
+    (0x02C61E, 40, 80, "ad.b()       flash ends at ad.a == 40"),
+    (0x0643E0, 40, 80, "j.c.b()      flash ends at j.c.a == 40"),
 ]
 
 
@@ -465,6 +511,56 @@ def patch_frame_time_divisors(buf):
     return patched
 
 
+def patch_const16(buf, off, old, new, label):
+    """Assert `const/16 vN, #old` at off and rewrite the literal to #new.
+
+    const/16 is opcode 0x13 with a 16-bit little-endian literal in the second
+    code unit (off+2..off+3).  Size-preserving.
+    """
+    if buf[off] != 0x13:
+        raise SystemExit("0x%06x: not const/16 (opcode 0x%02x)" % (off, buf[off]))
+    cur = u2(buf, off + 2)
+    if cur != old:
+        raise SystemExit("0x%06x: expected const/16 #%d, found #%d" % (off, old, cur))
+    struct.pack_into("<H", buf, off + 2, new)
+    print("const/16     0x%06x: #%d -> #%d   (%s)" % (off, old, new, label))
+
+
+def patch_div_lit8(buf, off, old, new, label):
+    """Assert `div-int/lit8 vA, vB, #old` at off and rewrite the literal to #new.
+
+    div-int/lit8 is opcode 0xdb; this dex encodes the 8-bit literal in the
+    fourth byte (off+3), confirmed empirically via dexdump.  Size-preserving.
+    """
+    if buf[off] != 0xDB:
+        raise SystemExit("0x%06x: not div-int/lit8 (opcode 0x%02x)" % (off, buf[off]))
+    cur = buf[off + 3]
+    if cur != old:
+        raise SystemExit("0x%06x: expected div-int/lit8 #%d, found #%d"
+                         % (off, old, cur))
+    buf[off + 3] = new
+    print("div-int/lit8 0x%06x: #%d -> #%d   (%s)" % (off, old, new, label))
+
+
+def patch_frame_durations(buf):
+    """Double the frame-counted durations: screen fade + damage flash (Task 6).
+
+    See FADE_DURATIONS / FLASH_DIVISORS / FLASH_THRESHOLDS above.  Every site
+    is size-preserving (the doubled values still fit the same encoding) and is
+    asserted against its original opcode + literal before patching, so a drifted
+    dex fails loudly instead of silently corrupting.
+    """
+    for off, old, new, label in FADE_DURATIONS:
+        patch_const16(buf, off, old, new, label)
+    for off, old, new, label in FLASH_DIVISORS:
+        patch_div_lit8(buf, off, old, new, label)
+    for off, old, new, label in FLASH_THRESHOLDS:
+        patch_const16(buf, off, old, new, label)
+    total = len(FADE_DURATIONS) + len(FLASH_DIVISORS) + len(FLASH_THRESHOLDS)
+    print("frame-counted durations rescaled: %d (exact, size-preserving)" % total)
+    return total
+
+
 def patch(data):
     header = parse_header(data)
     code_off, midx = find_method(
@@ -484,6 +580,7 @@ def patch(data):
     buf = bytearray(data)
     patch_fps_constant(buf, header)
     patch_frame_time_divisors(buf)
+    patch_frame_durations(buf)
     for i, unit in enumerate(block):
         struct.pack_into("<H", buf, insns_off + (REGION_START + i) * 2, unit)
 

@@ -94,11 +94,72 @@ constants that are unrelated to the rescale and were not modified:
 
 ---
 
-## Task 6 — frame-counted durations (pending)
+## Task 6 — frame-counted durations (screen fade + damage flash)
 
-Double the known frame-counted durations (doubling an integer is exact):
-screen fade `ab.d = 20 → 40`, `ab.e = 10 → 20`, `ab.f = 20 → 40`; damage flash
-`ad.a * 170 / 40` → `ad.a * 170 / 80`. To be filled in.
+Frame-counted durations are integer frame counts, so doubling them is exact and
+preserves the real-time length. The damage-flash duration turned out to be
+encoded **twice** (an intensity divisor *and* an end-of-phase threshold), and a
+second entity class `j.c` mirrors `ad` — so this task patches **8 sites**, not
+the 4 the original note implied. Every site was verified against
+`investigation/work/classes.dis` and re-decoded in the patched dex with `dexdump`.
+
+### Screen fade — class `ab` (4 sites)
+
+`ab.d/.e/.f` are static int fields set in both `ab.<clinit>` and `ab.b()`.
+`ab.b` is a per-frame counter; alpha = `ab.b*255/ab.X` and the fade ends when
+`ab.b > ab.f`, so each field is a frame count. `ab.f` is initialised from the
+SAME `const/16 #20` register as `ab.d` (the `sput v1, ab.f` re-uses v1), so the
+two `#20` sites rescale `ab.d` and `ab.f` together; the two `#10` sites rescale
+`ab.e`.
+
+| dex offset | method | field(s) | original | new | encoding | status |
+|---|---|---|---|---|---|---|
+| `0x02B520` | `ab.<clinit>` | `ab.d`, `ab.f` | `20` | `40` | `const/16` `0x13`, LE16 at off+2 | exact |
+| `0x02B528` | `ab.<clinit>` | `ab.e` | `10` | `20` | `const/16` `0x13`, LE16 at off+2 | exact |
+| `0x02B568` | `ab.b()` | `ab.d`, `ab.f` | `20` | `40` | `const/16` `0x13`, LE16 at off+2 | exact |
+| `0x02B570` | `ab.b()` | `ab.e` | `10` | `20` | `const/16` `0x13`, LE16 at off+2 | exact |
+
+### Damage flash — intensity divisor (2 sites)
+
+`ad.a` and `j.c.a` each compute `counter * 170 / 40` while in the hit-flash state
+(`h == bf.f`); the counter ramps 0,1,2,… once per frame, so the divisor sets the
+ramp rate. `40 → 80` halves the real-time ramp rate to match the doubled tick
+rate. Encoded as `div-int/lit8` (opcode `0xdb`); this dex stores the 8-bit
+literal in the fourth byte (off+3), confirmed empirically via dexdump.
+
+| dex offset | method | expression | original | new | encoding | status |
+|---|---|---|---|---|---|---|
+| `0x02BD84` | `ad.a(GL10)` | `ad.a * 170 / 40` | `40` | `80` | `div-int/lit8` `0xdb`, literal at off+3 | exact |
+| `0x063C92` | `j.c.a(GL10)` | `j.c.a * 170 / 40` | `40` | `80` | `div-int/lit8` `0xdb`, literal at off+3 | exact |
+
+The `mul-int/lit16 #170` at `0x02BD80` / `0x063C8E` is the peak-intensity scale
+and is **not** changed.
+
+### Damage flash — end threshold (2 sites)
+
+`ad.b` and `j.c.b` end the flash when the per-frame counter reaches `40`
+(`const/16 #40; if-ne`). This is the SAME 40-frame duration as the divisor above,
+encoded a second time. Doubling only the divisor would leave the flash half as
+long *and* half as bright (peak would be `40*170/80 = 85` instead of `170`), so
+both must be doubled together. `40 → 80`, encoded as `const/16` (opcode `0x13`).
+
+| dex offset | method | expression | original | new | encoding | status |
+|---|---|---|---|---|---|---|
+| `0x02C61E` | `ad.b()` | flash ends at `ad.a == 40` | `40` | `80` | `const/16` `0x13`, LE16 at off+2 | exact |
+| `0x0643E0` | `j.c.b()` | flash ends at `j.c.a == 40` | `40` | `80` | `const/16` `0x13`, LE16 at off+2 | exact |
+
+### Verification
+
+- `scripts/dexpatch.py build/extracted/classes.dex build/classes-120hz.dex`
+  prints `frame-counted durations rescaled: 8`.
+- Output size unchanged: 1,013,332 bytes.
+- Byte check vs the original: `0x02B522`/`0x02B56A` `14 00 → 28 00`,
+  `0x02B52A`/`0x02B572` `0a 00 → 14 00`, `0x02BD87`/`0x063C95` `28 → 50`,
+  `0x02C620`/`0x0643E2` `28 00 → 50 00` (8 bytes, one per site).
+- `dexdump -d build/classes-120hz.dex` decodes all 8 to the new values:
+  `const/16 … #40` / `#20` (fade), `div-int/lit8 … #int 80` (flash divisor),
+  `const/16 … #80` (flash threshold).
+- Bytes differing from the original: 301 = 293 (Tasks 1+2+5) + **8** (this task).
 
 ## Task 7 — per-frame rates & durations audit (pending)
 
