@@ -2,7 +2,7 @@
 """Danmaku Death Neo — repack the original APK with the rebuilt arm64 library.
 
 usage:
-    python build.py [ORIGINAL_APK] [--ndk DIR] [--build-tools DIR] [--keystore PATH] [--hz {60,120}]
+    python build.py [ORIGINAL_APK] [--ndk DIR] [--build-tools DIR] [--keystore PATH] [--hz {60,120}] [--abi {arm64-v8a,x86_64}] [--stats]
 
 ORIGINAL_APK is the original, unmodified danmaku_death.apk; it defaults to
 danmaku_death.apk at the repository root.
@@ -25,7 +25,10 @@ All build artifacts go to build/ at the repository root. The result is
 build/danmaku_death-arm64.apk (arm64-v8a + the original armeabi-v7a
 fallback, original classes.dex and resources). --hz 120 patches
 classes.dex instead (v.e = 120 + fixed-timestep driver, scripts/dexpatch.py)
-and produces build/danmaku_death-arm64-120hz.apk.
+and produces build/danmaku_death-arm64-120hz.apk. --abi x86_64 builds and
+packages for the emulator instead, and --stats adds -DDD_STATS -llog to the
+native lib (ticks/s + presents/s measurement build), e.g.
+build/danmaku_death-x86_64-stats-120hz.apk.
 
 Runs on Windows, Linux and macOS.
 """
@@ -190,21 +193,32 @@ def extract(apk):
             z.extractall(EXTRACTED)
 
 
-def compile_native(host, cc):
-    print("[3/6] compiling arm64-v8a native library")
-    so = NATIVE / "arm64-v8a" / "libdanmakudeath.so"
+ABI_TARGET = {"arm64-v8a": "aarch64-linux-android",
+              "x86_64": "x86_64-linux-android"}
+
+
+def compile_native(host, cc, abi="arm64-v8a", stats=False):
+    print("[3/6] compiling %s native library%s"
+          % (abi, " with DD_STATS" if stats else ""))
+    so = NATIVE / (abi + ("-stats" if stats else "")) / "libdanmakudeath.so"
     so.parent.mkdir(parents=True, exist_ok=True)
-    run([cc,
-         "--target=aarch64-linux-android%d" % ANDROID_API,
-         "--sysroot=%s" % (host / "sysroot"),
-         "-shared", "-fPIC", "-O2", "-fno-exceptions", "-fno-rtti",
-         "-Wall", "-Wextra", "-Wno-unused-parameter",
-         "-static-libstdc++", "-Wl,--exclude-libs,ALL",
-         "-Wl,-soname,libdanmakudeath.so",
-         "-o", so,
-         ROOT / "src" / "libdanmakudeath.cpp",
-         ROOT / "src" / "texcoords.cpp",
-         "-lGLESv1_CM", "-lm"])
+    cmd = [cc,
+           "--target=%s%d" % (ABI_TARGET[abi], ANDROID_API),
+           "--sysroot=%s" % (host / "sysroot"),
+           "-shared", "-fPIC", "-O2", "-fno-exceptions", "-fno-rtti",
+           "-Wall", "-Wextra", "-Wno-unused-parameter",
+           "-static-libstdc++", "-Wl,--exclude-libs,ALL",
+           "-Wl,-soname,libdanmakudeath.so"]
+    if stats:
+        cmd.append("-DDD_STATS")
+    cmd += ["-o", so,
+            ROOT / "src" / "libdanmakudeath.cpp",
+            ROOT / "src" / "texcoords.cpp",
+            "-lGLESv1_CM"]
+    if stats:
+        cmd.append("-llog")
+    cmd.append("-lm")
+    run(cmd)
     return so
 
 
@@ -243,14 +257,15 @@ def make_keystore(keystore):
          "-validity", "10000", "-dname", "CN=Android Debug,O=Android,C=US"])
 
 
-def package(so, apksigner, zipalign, keystore, dex=None, suffix=""):
+def package(so, apksigner, zipalign, keystore, abi="arm64-v8a", dex=None,
+            suffix=""):
     print("[5/6] assembling APK")
-    unsigned = BUILD / ("danmaku_death-unsigned-arm64%s.apk" % suffix)
-    aligned = BUILD / ("danmaku_death-aligned-arm64%s.apk" % suffix)
-    signed = BUILD / ("danmaku_death-arm64%s.apk" % suffix)
+    unsigned = BUILD / ("danmaku_death-unsigned%s.apk" % suffix)
+    aligned = BUILD / ("danmaku_death-aligned%s.apk" % suffix)
+    signed = BUILD / ("danmaku_death%s.apk" % suffix)
     env = dict(os.environ, DD_ORIGINAL_APK=str(ORIGINAL_APK))
     cmd = [sys.executable, ROOT / "scripts" / "make_apk.py", unsigned,
-           "arm64-v8a=%s" % so]
+           "%s=%s" % (abi, so)]
     if dex:
         cmd.append("dex=%s" % dex)
     run(cmd, env=env)
@@ -283,6 +298,13 @@ def main():
                     help="simulation rate: 60 = original frame-coupled build; "
                          "120 = patched build (v.e = 120 + fixed-timestep "
                          "driver via scripts/dexpatch.py)")
+    ap.add_argument("--abi", choices=["arm64-v8a", "x86_64"],
+                    default="arm64-v8a",
+                    help="native ABI to build and package (default: "
+                         "%(default)s; use x86_64 for the emulator)")
+    ap.add_argument("--stats", action="store_true",
+                    help="build the native lib with -DDD_STATS -llog "
+                         "(ticks/s + presents/s measurement build)")
     args = ap.parse_args()
 
     ORIGINAL_APK = Path(args.apk).resolve()
@@ -302,18 +324,21 @@ def main():
     BUILD.mkdir(exist_ok=True)
     sanity_check_apk(ORIGINAL_APK)
     extract(ORIGINAL_APK)
-    so = compile_native(host, cc)
+    so = compile_native(host, cc, abi=args.abi, stats=args.stats)
+    abi_label = {"arm64-v8a": "arm64", "x86_64": "x86_64"}[args.abi]
+    suffix = ("-" + abi_label
+              + ("-stats" if args.stats else "")
+              + ("-120hz" if args.hz == "120" else ""))
     dex = None
-    suffix = ""
     if args.hz == "120":
         dex = BUILD / "classes-120hz.dex"
         print("[3b/6] patching classes.dex for 120 Hz")
         run([sys.executable, ROOT / "scripts" / "dexpatch.py",
              EXTRACTED / "classes.dex", dex])
-        suffix = "-120hz"
     keystore = resolve_keystore(args.keystore)
     make_keystore(keystore)
-    signed = package(so, apksigner, zipalign, keystore, dex=dex, suffix=suffix)
+    signed = package(so, apksigner, zipalign, keystore,
+                     abi=args.abi, dex=dex, suffix=suffix)
     print("\ndone: %s (%d bytes)" % (signed, signed.stat().st_size))
     print("install with: adb install -r -d %s" % signed)
 
