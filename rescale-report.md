@@ -161,8 +161,79 @@ both must be doubled together. `40 → 80`, encoded as `const/16` (opcode `0x13`
   `const/16 … #80` (flash threshold).
 - Bytes differing from the original: 301 = 293 (Tasks 1+2+5) + **8** (this task).
 
-## Task 7 — per-frame rates & durations audit (pending)
+## Task 7 — per-frame rates & durations audit (in progress)
 
 Audit the gameplay classes for remaining per-frame rates (bullet speeds, enemy
 movement, spawn rates, animation speeds) and any other frame-counted durations.
-To be filled in.
+
+**Transform rules** (precision policy): a per-tick *rate* is halved (first
+order in the tick count); a per-tick *acceleration* is quartered; a per-tick
+multiplicative *damping* factor is square-rooted; a frame-counted *duration* is
+doubled. Halving an IEEE-754 single is exact and size-preserving — only the
+exponent is decremented (subtract `0x0080` from the high 16-bit half-word of the
+float payload), the mantissa and the instruction width are untouched.
+
+### Class `b/ab` — bullet pattern (patched, 15 sites)
+
+`jakiganicsystems/danmakudeath/b/ab` is a bullet-pattern class reached through a
+vtable (registered in `be.<clinit>` via `const-class`; no `new-instance`
+anywhere). Its pattern initialiser `b.ab.d:()V` writes the speed / angular-rate
+literals; `b.ab.f:()V` holds the spawn-block speed literals. The simulation
+ticks twice as often, so every per-tick rate here is halved.
+
+`b.ab.d:()V` (pattern initialiser) — 12 sites:
+
+| offset | op | before | after | field |
+|---|---|---|---|---|
+| `0x0379BC` | `const/high16` | 9.0 | 4.5 | `.s` (shared reg v6) |
+| `0x0379C0` | `const/high16` | 3.5 | 1.75 | `.x` (shared reg v5) |
+| `0x0379C4` | `const/high16` | 5.0 | 2.5 | `.v` (shared reg v4) |
+| `0x0379F0` | `const/high16` | 10.0 | 5.0 | `.s` |
+| `0x0379F8` | `const` | 2.4 | 1.2 | `.t` (speed) |
+| `0x037A06` | `const/high16` | 6.5 | 3.25 | `.v` |
+| `0x037A14` | `const` | 5.3 | 2.65 | `.x` |
+| `0x037A28` | `const` | 2.6 | 1.3 | `.t` (speed) |
+| `0x037A40` | `const` | 4.7 | 2.35 | `.x` |
+| `0x037A54` | `const/high16` | 3.0 | 1.5 | `.t` (speed) |
+| `0x037A72` | `const/high16` | 8.0 | 4.0 | `.s` |
+| `0x037A7A` | `const` | 3.8 | 1.9 | `.t` (speed) |
+
+The shared registers v6/v5/v4 (9.0/3.5/5.0) feed `.s`/`.x`/`.v` across all four
+switch branches, so halving them at their const sites rescales every branch at
+once.
+
+`b.ab.f:()V` (spawn blocks) — 3 sites:
+
+| offset | op | before | after | role |
+|---|---|---|---|---|
+| `0x037B7C` | `const` | 1.65 | 0.825 | speed (reg v11) |
+| `0x037C30` | `const/high16` | 2.0 | 1.0 | speed |
+| `0x037C5E` | `const/high16` | 2.0 | 1.0 | speed |
+
+Left unchanged in `b/ab`: `.c`=580.0 / `.d`=90.0 (absolute spawn position,
+truncated to int at every call site); the `180.0`/`120.0`/`240.0` degree angle
+offsets; the `1.1` ratio.
+
+**Deferred in `b/ab`:** the int cadence divisors `.r`/`.u`/`.w` — they gate on
+`rem` over `.e:J`, which is a fixed random value per pattern instance (written
+only by `b.ab.e:()V` from `aw.b(100)`), not a frame counter, so the "double the
+divisor" reasoning is inverted and needs the caller cadence of `b.ab.e:()V` /
+`b.ab.f:()V` established via the `b/a` vtable first. The `const/4` sites
+`0x037A0E`/`0x037A3A` would also need promotion to `const/16` if ever doubled.
+
+Verification: `dexpatch.py` exit 0, all 15 sites assert + patch, `dexdump -d`
+rc=0, every site decodes to the halved value, output size unchanged (1,013,332
+B), APK `classes.dex` byte-identical to `build/classes-120hz.dex`. Bytes
+differing from the original now **326** = 301 (Tasks 1+2+5+6) + **25** (this
+task; 10 sites change two bytes, 5 change one because the high byte does not
+borrow).
+
+### Still pending
+
+- The other ~11 pattern classes (`b/ac`, `b/d`, `b/h`, `b/j`, `b/n`, `b/q`,
+  `b/y`, `b/z`, `b/a`, `b/m$c`, `b/s$a`) — same float-halving treatment once
+  their speed/rate literals are identified.
+- Class `o` integrator: `0.98f` damping (`0x0583CE`, needs `√`), `0.375f`/`0.2f`
+  (`o.b:()V`), `0.035f` alpha decay (`o.e:()V`), `o.q += -6`.
+- The 197 int RMW sites: classify frame-counted durations (double) vs cadence
+  counters (leave).

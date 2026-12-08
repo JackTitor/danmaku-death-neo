@@ -144,6 +144,44 @@ FLASH_THRESHOLDS = [
     (0x0643E0, 40, 80, "j.c.b()      flash ends at j.c.a == 40"),
 ]
 
+# --- Task 7: per-tick float rates in the b/ab bullet pattern ------------------
+# The simulation ticks twice as often, so every per-tick RATE must be halved to
+# keep the same real-time motion.  Halving an IEEE-754 single is EXACT and
+# size-preserving: the exponent is simply decremented by one, i.e. subtract
+# 0x0080 from the high 16-bit half-word of the float payload; the mantissa and
+# the instruction width are untouched.  No precision is lost.
+#
+# Encoding (verified byte-exact against build/extracted/classes.dex):
+#   const/high16 (0x15) stores its 16-bit operand at off+2 (LE16).
+#   const        (0x14) stores a 32-bit LE literal at off+2; its HIGH half-word
+#                       (the exponent) is at off+4.
+#
+# Scope: class jakiganicsystems/danmakudeath/b/ab — the only pattern class fully
+# decoded so far.  b.ab.d:()V is the pattern initialiser (writes .s/.t/.v/.x);
+# b.ab.f:()V holds the spawn-block speed literals.  The shared registers v6/v5/
+# v4 (9.0/3.5/5.0) feed .s/.x/.v across all four switch branches, so halving
+# them at their const sites rescales every branch at once.  The int cadence
+# divisors .r/.u/.w and the 0.98f/0.375f/0.2f/0.035f constants are deferred.
+FLOAT_HALVINGS = [
+    # b.ab.d:()V — pattern-initialiser speed + angular-rate literals
+    (0x0379BC, "h16", 0x4110, "b.ab.d  .s = 9.0   (shared reg v6)"),
+    (0x0379C0, "h16", 0x4060, "b.ab.d  .x = 3.5   (shared reg v5)"),
+    (0x0379C4, "h16", 0x40A0, "b.ab.d  .v = 5.0   (shared reg v4)"),
+    (0x0379F0, "h16", 0x4120, "b.ab.d  .s = 10.0"),
+    (0x0379F8, "c",   0x4019, "b.ab.d  .t = 2.4   (speed)"),
+    (0x037A06, "h16", 0x40D0, "b.ab.d  .v = 6.5"),
+    (0x037A14, "c",   0x40A9, "b.ab.d  .x = 5.3"),
+    (0x037A28, "c",   0x4026, "b.ab.d  .t = 2.6   (speed)"),
+    (0x037A40, "c",   0x4096, "b.ab.d  .x = 4.7"),
+    (0x037A54, "h16", 0x4040, "b.ab.d  .t = 3.0   (speed)"),
+    (0x037A72, "h16", 0x4100, "b.ab.d  .s = 8.0"),
+    (0x037A7A, "c",   0x4073, "b.ab.d  .t = 3.8   (speed)"),
+    # b.ab.f:()V — spawn-block speed literals
+    (0x037B7C, "c",   0x3FD3, "b.ab.f  speed = 1.65 (reg v11)"),
+    (0x037C30, "h16", 0x4000, "b.ab.f  speed = 2.0"),
+    (0x037C5E, "h16", 0x4000, "b.ab.f  speed = 2.0"),
+]
+
 
 # ---------------------------------------------------------------------------
 # Dalvik assembler (only the formats this patch needs)
@@ -561,6 +599,38 @@ def patch_frame_durations(buf):
     return total
 
 
+def patch_float_halvings(buf):
+    """Halve the per-tick float rates in the b/ab bullet pattern (Task 7).
+
+    See FLOAT_HALVINGS above.  Halving an IEEE-754 single is exact and
+    size-preserving (exponent decrement only), so no precision is lost and no
+    instruction width changes.  Every site is asserted against its opcode and
+    current high half-word before patching, so a drifted dex fails loudly.
+    """
+    for off, kind, old_hi, label in FLOAT_HALVINGS:
+        if kind == "h16":
+            # const/high16 (0x15): 16-bit operand at off+2
+            assert buf[off] == 0x15, \
+                "0x%06x: expected const/high16 (0x15), got 0x%02x" % (off, buf[off])
+            cur = struct.unpack_from("<H", buf, off + 2)[0]
+            assert cur == old_hi, \
+                "0x%06x: expected high=0x%04x, got 0x%04x" % (off, old_hi, cur)
+            struct.pack_into("<H", buf, off + 2, old_hi - 0x0080)
+        else:
+            # const (0x14): 32-bit LE literal at off+2, high half at off+4
+            assert buf[off] == 0x14, \
+                "0x%06x: expected const (0x14), got 0x%02x" % (off, buf[off])
+            cur = struct.unpack_from("<H", buf, off + 4)[0]
+            assert cur == old_hi, \
+                "0x%06x: expected high=0x%04x, got 0x%04x" % (off, old_hi, cur)
+            struct.pack_into("<H", buf, off + 4, old_hi - 0x0080)
+        print("float halving   0x%06x: high 0x%04x -> 0x%04x   (%s)"
+              % (off, old_hi, old_hi - 0x0080, label))
+    print("per-tick float rates halved: %d (exact, size-preserving)"
+          % len(FLOAT_HALVINGS))
+    return len(FLOAT_HALVINGS)
+
+
 def patch(data):
     header = parse_header(data)
     code_off, midx = find_method(
@@ -581,6 +651,7 @@ def patch(data):
     patch_fps_constant(buf, header)
     patch_frame_time_divisors(buf)
     patch_frame_durations(buf)
+    patch_float_halvings(buf)
     for i, unit in enumerate(block):
         struct.pack_into("<H", buf, insns_off + (REGION_START + i) * 2, unit)
 
