@@ -306,11 +306,15 @@ def main():
                     help="build the native lib with -DDD_STATS -llog "
                          "(ticks/s + presents/s measurement build)")
     ap.add_argument("--god", action="store_true",
-                    help="debug build (requires --hz 120): disable player death "
-                         "(invincible) so a stage can run unattended")
+                    help="debug build: disable player death (invincible) so a "
+                         "stage can run unattended")
+    ap.add_argument("--rng-fixed", action="store_true",
+                    help="diff build: freeze the RNG to constants (deterministic), "
+                         "for frame-comparable 60Hz-vs-120Hz diffing")
+    ap.add_argument("--fixed60", action="store_true",
+                    help="diff baseline (use with --hz 60): decoupled fixed-timestep "
+                         "60 ticks/s (driver only, no rescale) for wall-clock diffing")
     args = ap.parse_args()
-    if args.god and args.hz != "120":
-        die("--god requires --hz 120 (the invincibility patch rides the smali stage)")
 
     ORIGINAL_APK = Path(args.apk).resolve()
     if not ORIGINAL_APK.is_file():
@@ -334,7 +338,12 @@ def main():
     suffix = ("-" + abi_label
               + ("-stats" if args.stats else "")
               + ("-god" if args.god else "")
+              + ("-rngfix" if args.rng_fixed else "")
+              + ("-fixed60" if args.fixed60 else "")
               + ("-120hz" if args.hz == "120" else ""))
+    extras = args.god or args.rng_fixed
+    extra_flags = (["--god"] if args.god else []) + \
+                  (["--rng-fixed"] if args.rng_fixed else [])
     dex = None
     if args.hz == "120":
         raw = BUILD / "classes-120hz-bytepatched.dex"
@@ -343,10 +352,25 @@ def main():
         run([sys.executable, ROOT / "scripts" / "dexpatch.py",
              EXTRACTED / "classes.dex", raw])
         print("[3c/6] widening literals via smali (size-changing gates)")
-        stage_cmd = [sys.executable, ROOT / "scripts" / "smali_stage.py", raw, dex]
-        if args.god:
-            stage_cmd.append("--god")
-        run(stage_cmd)
+        run([sys.executable, ROOT / "scripts" / "smali_stage.py", raw, dex] + extra_flags)
+    elif args.fixed60:
+        # deterministic 60 Hz baseline: install the fixed-timestep driver at
+        # v.e=60 but keep all original game values (no rescale) so it runs at a
+        # decoupled 60 ticks/s and simulates exactly like the original @60fps.
+        raw = BUILD / "classes-60fix-bytepatched.dex"
+        dex = BUILD / "classes-60fix.dex"
+        print("[3b/6] installing fixed-timestep driver at v.e=60 (driver only)")
+        run([sys.executable, ROOT / "scripts" / "dexpatch.py",
+             EXTRACTED / "classes.dex", raw, "--driver-only"])
+        print("[3c/6] applying god/rng via smali (no rescale)")
+        run([sys.executable, ROOT / "scripts" / "smali_stage.py", raw, dex,
+             "--no-rescale"] + extra_flags)
+    elif extras:
+        # 60 Hz baseline for diffing: original dex + only god/rng patches (no rescale)
+        dex = BUILD / "classes-60hz-debug.dex"
+        print("[3c/6] building deterministic 60 Hz debug dex (--no-rescale + extras)")
+        run([sys.executable, ROOT / "scripts" / "smali_stage.py",
+             EXTRACTED / "classes.dex", dex, "--no-rescale"] + extra_flags)
     keystore = resolve_keystore(args.keystore)
     make_keystore(keystore)
     signed = package(so, apksigner, zipalign, keystore,

@@ -48,6 +48,7 @@ The rest of the method (texture create/delete bookkeeping at 0x0004..0x0046 and
 usage: dexpatch.py <in.dex> <out.dex>
 """
 
+import argparse
 import hashlib
 import struct
 import sys
@@ -1020,7 +1021,7 @@ def patch_bd_extra(buf):
     return n + 2
 
 
-def patch(data):
+def patch(data, driver_only=False):
     header = parse_header(data)
     code_off, midx = find_method(
         data, header, "Ljakiganicsystems/danmakudeath/GameBase;", "onDrawFrame")
@@ -1037,21 +1038,28 @@ def patch(data):
     block = block + [0x0000] * (want - len(block))
 
     buf = bytearray(data)
-    patch_fps_constant(buf, header)
-    patch_frame_time_divisors(buf)
-    patch_frame_durations(buf)
-    patch_float_halvings(buf)
-    patch_float_halvings(buf, PATTERN_FLOAT_HALVINGS, "pattern-class float rates")
-    patch_float_halvings(buf, BD_FLOAT_HALVINGS, "b/d per-tick float rates")
-    patch_float_halvings(buf, BATCH2_FLOAT_HALVINGS,
-                         "pattern-class float rates batch2 (b/h b/j b/n b/q b/y)")
-    patch_class_o(buf)
-    patch_float_halvings(buf, BATCH3_FLOAT_HALVINGS,
-                         "pattern-class float rates batch3 (b/z b/m b/s$a)")
-    patch_const32_float(buf, *BZ_RAMP_SQRT)
-    patch_bd_extra(buf)
-    for off, enc, old, new, label in REM_PERIOD_GATES:
-        patch_rem(buf, off, enc, old, new, label)
+    if not driver_only:
+        patch_fps_constant(buf, header)
+        patch_frame_time_divisors(buf)
+        patch_frame_durations(buf)
+        patch_float_halvings(buf)
+        patch_float_halvings(buf, PATTERN_FLOAT_HALVINGS, "pattern-class float rates")
+        patch_float_halvings(buf, BD_FLOAT_HALVINGS, "b/d per-tick float rates")
+        patch_float_halvings(buf, BATCH2_FLOAT_HALVINGS,
+                             "pattern-class float rates batch2 (b/h b/j b/n b/q b/y)")
+        patch_class_o(buf)
+        patch_float_halvings(buf, BATCH3_FLOAT_HALVINGS,
+                             "pattern-class float rates batch3 (b/z b/m b/s$a)")
+        patch_const32_float(buf, *BZ_RAMP_SQRT)
+        patch_bd_extra(buf)
+        for off, enc, old, new, label in REM_PERIOD_GATES:
+            patch_rem(buf, off, enc, old, new, label)
+    else:
+        # driver-only: install the fixed-timestep driver but leave v.e (=60) and
+        # all game values untouched. Produces a DECOUPLED 60 ticks/s build that
+        # simulates exactly like the original at 60fps but independent of the
+        # render rate -- the deterministic baseline for 60-vs-120 frame diffing.
+        print("driver-only build: fixed timestep at v.e=60 (original), rescale skipped")
     for i, unit in enumerate(block):
         struct.pack_into("<H", buf, insns_off + (REGION_START + i) * 2, unit)
 
@@ -1077,14 +1085,19 @@ def patch(data):
 
 
 def main():
-    if len(sys.argv) != 3:
-        sys.exit("usage: dexpatch.py <in.dex> <out.dex>")
-    with open(sys.argv[1], "rb") as f:
+    ap = argparse.ArgumentParser(description="patch classes.dex for the 120 Hz port")
+    ap.add_argument("in_dex")
+    ap.add_argument("out_dex")
+    ap.add_argument("--driver-only", action="store_true",
+                    help="install only the fixed-timestep driver (keep v.e=60, skip "
+                         "all rescale) -> a decoupled 60 ticks/s baseline for diffing")
+    args = ap.parse_args()
+    with open(args.in_dex, "rb") as f:
         data = f.read()
-    out = patch(data)
-    with open(sys.argv[2], "wb") as f:
+    out = patch(data, driver_only=args.driver_only)
+    with open(args.out_dex, "wb") as f:
         f.write(out)
-    print("wrote %s (%d bytes)" % (sys.argv[2], len(out)))
+    print("wrote %s (%d bytes)" % (args.out_dex, len(out)))
 
 
 if __name__ == "__main__":
