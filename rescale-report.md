@@ -723,3 +723,29 @@ halved the timer).
 - Observed still differing in the A/B video at t=10s: the radial blue light-ray /
   orb-ring **rotation phase** (right extends higher) — likely another un-halved
   per-frame animation or a genuine rescale gap; needs identifying and halving.
+
+## Boss HP drains ~1.2× fast at 120 Hz — caused by the still-2× moon, verify later
+
+Measured against the HUD timer (depletion ∝ timer, per the intended design):
+- 60 Hz baseline: green boss-HP bar depletes ~**3.6 %/s**
+- 120 Hz (b/a untouched): ~**4.4 %/s** — i.e. ~**+20 %** damage/kill-rate
+
+**Root cause is the moon, not a separate value.** DPS in this game is
+**distance-dependent** — closer boss = more damage (fire-rate or per-shot, same
+effect). The 120 Hz moon circular/entry movement is still ~2× (unfixed — see the
+`ad.k` note above and the A/B video), so the boss spends more time in the
+close/high-DPS zone, inflating average DPS by ~20 %. Once the moon movement is
+fixed to 60-rate, this should resolve on its own.
+
+**Decision (user, 2026-12-09):** +20 % is acceptable *for now* — do NOT chase it
+independently; re-verify after the moon movement is fixed and the build is mostly
+correct.
+
+### Related: `b/a` needs NO rescale (do not edit)
+`b/a.b(I)` is the stage-script sequencer (base of `b/aa` stage bg + `firstaniv`
+intro); it receives a proper per-frame delta `p1`, so its rate is already ≈correct
+at 120 Hz. Earlier attempts were both wrong:
+- `shr-int/lit8 p1, p1, 0x1` → `p1=1` became `0` → script froze → **boss immortal**.
+- parity halving → script ran at half rate → boss HP drained half as fast =
+  **"health doubled"**.
+Leave `b/a` untouched.
