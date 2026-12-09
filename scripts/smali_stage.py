@@ -233,6 +233,38 @@ EDITS = [
     ("jakiganicsystems/danmakudeath/b/n", "f()V", 208, "const/16 v1, 0x64", "const/16 v1, 0xc8"),  # .t<100->200
     ("jakiganicsystems/danmakudeath/b/n", "f()V", 215, "const/16 v1, 0x78", "const/16 v1, 0xf0"),  # .t<120->240
     ("jakiganicsystems/danmakudeath/b/n", "f()V", 235, "const/16 v1, 0x14", "const/16 v1, 0x28"),  # .t<20->40
+    # --- b/j: int timeline (.w thresholds) + divisor fields (.y/.F/.D/.I) +
+    #     missed mirror floats .H (x-sweep) and .z accumulator.  v3=3 shared by
+    #     .y br1 & .F br2/br3 (all double -> one const edit); .D br3 uses v2=25
+    #     shared with .A (leave .A) -> scratch v0. div-int2 phase auto-scales. ---
+    ("jakiganicsystems/danmakudeath/b/j", "d()V", 3, "const/4 v3, 0x3", "const/16 v3, 0x6"),
+    ("jakiganicsystems/danmakudeath/b/j", "d()V", 23, "const/4 v0, 0x4", "const/16 v0, 0x8"),    # .y br0
+    ("jakiganicsystems/danmakudeath/b/j", "d()V", 60, "const/4 v0, 0x2", "const/16 v0, 0x4"),    # .y br2
+    ("jakiganicsystems/danmakudeath/b/j", "d()V", 77, "const/4 v0, 0x2", "const/16 v0, 0x4"),    # .y br3
+    ("jakiganicsystems/danmakudeath/b/j", "d()V", 32, "const/4 v0, 0x7", "const/16 v0, 0xe"),    # .F br0
+    ("jakiganicsystems/danmakudeath/b/j", "d()V", 51, "const/4 v0, 0x5", "const/16 v0, 0xa"),    # .F br1
+    ("jakiganicsystems/danmakudeath/b/j", "d()V", 29, "const/16 v0, 0x64", "const/16 v0, 0xc8"), # .D br0
+    ("jakiganicsystems/danmakudeath/b/j", "d()V", 47, "const/16 v0, 0x50", "const/16 v0, 0xa0"), # .D br1
+    ("jakiganicsystems/danmakudeath/b/j", "d()V", 67, "const/16 v0, 0x37", "const/16 v0, 0x6e"), # .D br2
+    ("jakiganicsystems/danmakudeath/b/j", "d()V", 85,
+     "iput v2, p0, Ljakiganicsystems/danmakudeath/b/j;->D:I",
+     "const/16 v0, 0x32\n    iput v0, p0, Ljakiganicsystems/danmakudeath/b/j;->D:I"),             # .D br3 25->50
+    ("jakiganicsystems/danmakudeath/b/j", "d()V", 38, "const/16 v0, 0xc", "const/16 v0, 0x18"),  # .I br0
+    ("jakiganicsystems/danmakudeath/b/j", "d()V", 57, "const/16 v0, 0xa", "const/16 v0, 0x14"),  # .I br1
+    ("jakiganicsystems/danmakudeath/b/j", "d()V", 74, "const/16 v0, 0x8", "const/16 v0, 0x10"),  # .I br2
+    ("jakiganicsystems/danmakudeath/b/j", "d()V", 91, "const/4 v0, 0x4", "const/16 v0, 0x8"),    # .I br3
+    ("jakiganicsystems/danmakudeath/b/j", "f()V", 78, "const/16 v1, 0xa", "const/16 v1, 0x14"),  # .w<10->20
+    ("jakiganicsystems/danmakudeath/b/j", "f()V", 141, "const/16 v1, 0x28", "const/16 v1, 0x50"),# .w<40->80
+    ("jakiganicsystems/danmakudeath/b/j", "f()V", 213, "const/16 v1, 0x1cc", "const/16 v1, 0x398"),# .w<460->920
+    ("jakiganicsystems/danmakudeath/b/j", "f()V", 297, "const/16 v1, 0x6e", "const/16 v1, 0xdc"),# .w<110->220
+    #   .H (x-sweep rate) halve: 7/6/5.5/5.5 -> 3.5/3/2.75/2.75
+    ("jakiganicsystems/danmakudeath/b/j", "d()V", 36, "const/high16 v0, 0x40e00000    # 7.0f", "const/high16 v0, 0x40600000    # 3.5f"),
+    ("jakiganicsystems/danmakudeath/b/j", "d()V", 55, "const/high16 v0, 0x40c00000    # 6.0f", "const/high16 v0, 0x40400000    # 3.0f"),
+    ("jakiganicsystems/danmakudeath/b/j", "d()V", 72, "const/high16 v0, 0x40b00000    # 5.5f", "const/high16 v0, 0x40300000    # 2.75f"),
+    ("jakiganicsystems/danmakudeath/b/j", "d()V", 89, "const/high16 v0, 0x40b00000    # 5.5f", "const/high16 v0, 0x40300000    # 2.75f"),
+    #   .z aim accumulator rate: 4.0 + rand*1.0 -> 2.0 + rand*0.5
+    ("jakiganicsystems/danmakudeath/b/j", "f()V", 59, "const/high16 v1, 0x40800000    # 4.0f", "const/high16 v1, 0x40000000    # 2.0f"),
+    ("jakiganicsystems/danmakudeath/b/j", "f()V", 62, "const/high16 v3, 0x3f800000    # 1.0f", "const/high16 v3, 0x3f000000    # 0.5f"),
 ]
 
 
