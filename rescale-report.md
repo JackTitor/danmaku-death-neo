@@ -525,6 +525,17 @@ smali 3.0.9 (assembler, Google Maven) + jcommander 1.72 + antlr 3.5.2 + guava
 only non-Maven piece) into `build/tools/` (gitignored). `build.py --hz 120` now
 runs `dexpatch.py` then `smali_stage.py`.
 
+**Remaining (7):** 3 phase windows (`b/af`, `b/w`, `firstaniv`) + 4
+dynamic-threshold gates (`b/i$a`, `b/q`, `b/q$a`, `b/z`). These are *not*
+mechanical doubling — they need register/field surgery now possible in smali but
+not yet written: `b/af`/`b/w` share register `v2` across angular-divisor `.Q` and
+spawn-period `.R`, and gate on multiple per-difficulty fields (`.C % .A/.B/.F`);
+`firstaniv`'s counter `.z` is `+= 1` in ~9 methods **and** feeds a `(.z+60)%120`
+phase, so its `%120<60` window is not a plain period; `b/q`/`b/q$a`/`b/i$a`
+threshold against per-difficulty *computed* fields; and `b/z %150 == 2·idx+1`
+would activate elements dead at 60 Hz. Each needs a per-method-verified smali
+edit (the pipeline supports it; the edits are just not written).
+
 ### Still pending
 
 - **7 `rem` gates remain** — 3 phase windows, 4 dynamic-threshold. (The 4
