@@ -652,3 +652,54 @@ class-by-class but a substantial batch (not bulk-appliable safely).
   counters compared to per-difficulty fields, state-machine steps): not
   rescalable at the RMW site; the rescalable subset was the periodic `rem`
   gates handled above.
+
+---
+
+## Full audit of the 6 never-rescaled pattern classes
+
+These 6 (`b/n, b/j, b/e, b/p, b/u, b/v`) were registered pattern classes that had
+**only** had a handful of literal `%` gates byte-patched — their per-frame *int
+timeline*, *divisor fields*, and (for 4 of them) *movement floats* were never
+rescaled. Audit results:
+
+### DONE + verified (dexdump rc=0/725, diff = intended lines only)
+
+- **b/n** — `.t` state-machine durations `300/90/60/100/120/20/>=88` doubled;
+  `.u` divisors `45/35/30/27->2x`, `.v` `180/170/145/130/120->2x`, phases
+  `43/86->86/172`. `.u` br0 shared `v5`(=50, also `.B` br3=count) -> scratch
+  `v0=100`. Left `GameBase.p<29` (difficulty), sprite sizes, `.B` counts; floats
+  trusted from batch 2.
+- **b/j** — `.y` `4/3/2/2->8/6/4/4` (one `v3=3->6` covers `.y` br1 + `.F` br2/3),
+  `.F` `7/5->14/10`, `.D` `100/80/55/25->200/160/110/50` (`.D` br3 scratch: `v2`
+  shared with `.A`), `.I` `12/10/8/4->24/20/16/8`; `.w` thresholds
+  `10/40/460/110->20/80/920/220`; the `div-int 2` phase auto-scales. **batch 2
+  had missed the mirror-rate floats**: `.H` (x-sweep) `7/6/5.5/5.5->
+  3.5/3/2.75/2.75` and the `.z` aim accumulator `4.0+rand*1.0->2.0+rand*0.5`.
+
+### Remaining 4 — audited but NOT blindly rescaled (entangled rate systems)
+
+Correctly rescaling these requires separating, per field, **speed vs per-frame
+geometric decay vs derived rate**, which cannot be verified without runtime and
+where a wrong guess silently corrupts aim/geometry:
+
+- **b/v** — a *two-state* machine (`.E`, `.ag` enums), 100+ fields. Int cadence
+  is clear (`% .z`, `% .T`, `% .ac`, `.I` durations `30/35/50`, `.M`/`.ae`/`.af`
+  counts — all doubleable). But bullet speed `.x<-.w` (`3.0/3.5/3.7`) is multiplied
+  *every frame* by geometric decay `.x*=.y`(`1.12`), `.R*=.S`(`1.1`), and `.N`
+  has `.N+=.O` with `.O=30.0/.J*1.3/(.M-1)` — halving the initial speed without
+  sqrt-ing the decays and halving the derived `.O` leaves it wrong.
+- **b/u** — 39 float-op sites; `.z=37` divisor + a **computed** divisor
+  `(int)(10.0/.O)` + `.u` counter. Same speed/geometry entanglement.
+- **b/p** — rate fields `.v/.O/0.07/.D` decrements + `sin/cos` angle integration +
+  spawn speed `.E*.F`; needs per-rate (not per-type) treatment.
+- **b/e** — `.o % .q` timeline with ~20 event thresholds + a `.m` countdown,
+  interleaved with sprite `const/16` coords (`480/465/450`, sizes) that must
+  **not** move.
+
+Doing these 4 blind (no runtime) risks subtly freezing/over-rotating aim or
+scaling a sprite position, undetectable statically. They need a per-rate deep
+dive (identify each accumulator's per-frame delta and halve it, sqrt multiplicative
+decays, double time thresholds) — the same care as `b/j`'s `.H`/`.z` but across
+far more fields, ideally cross-checked on the emulator/logic.
+
+APK rebuilt with b/n + b/j (see `build/danmaku_death-arm64-120hz.apk`).
