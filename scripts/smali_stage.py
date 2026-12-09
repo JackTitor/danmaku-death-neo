@@ -312,13 +312,26 @@ EDITS = [
     ("jakiganicsystems/danmakudeath/b/v", "d()V", 301, 'const v0, 0x3f9ae148    # 1.21f', 'const v0, 0x3f8ccccd    # 1.1f'),
     ("jakiganicsystems/danmakudeath/b/v", "d()V", 320, 'const v0, 0x3f947ae1    # 1.16f', 'const v0, 0x3f89dc37    # 1.07703f'),
     ("jakiganicsystems/danmakudeath/b/v", "g()V", 62, 'const v1, 0x3ecccccd    # 0.4f', 'const v1, 0x3e4ccccd    # 0.2f'),
-    # --- ad HUD timer: ad.b(III) formats ad.k (per-frame counter) with 60fps math
-    #     (/3600=min, %3600/60=sec, *16.66 frames->ms). Halve the frame count at
-    #     entry so it sees 60fps-equivalent frames -> correct time, digits stay 0..9
-    #     (doubling divisors made a tens-digit reach 10 -> f/b.a[10] ArrayIndexOOB). ---
-    ("jakiganicsystems/danmakudeath/ad", "b(III)V", 5,
-     "div-int/lit16 v5, p3, 0xe10",
-     "div-int/lit8 p3, p3, 0x2\n    div-int/lit16 v5, p3, 0xe10"),
+    # --- ad.k: the global "+1 per frame" ANIMATION clock (ad.b()V @0x2c012). It
+    #     feeds the HUD timer (ad.b(III) formats ad.k), the background quads
+    #     (ad.m=ad.k, ad.l=be.a(GameBase.n,ad.k)), and the j effects -- all authored
+    #     at 60fps. At 120Hz it advanced 2x, so the whole background, the stage-start
+    #     entry/animation, and the timer all ran double speed. Fix: tick ad.k at
+    #     60/s by incrementing it only on alternate frames (parity toggle in ad.par),
+    #     which restores the timer + background + start-animation together. This
+    #     replaces the earlier ad.b(III) p3/2 timer hack (removed: with ad.k now at
+    #     60-rate it would have made the timer half-speed).
+    #     NOTE(revisit-later): this is a blanket "easy" fix for the shared 60fps
+    #     animation clock. A full audit of the OTHER per-frame movers (o objects,
+    #     x particle velocities, per-type o.a() branches) is still owed -- some
+    #     background bullets/particles may still be 2x; see rescale-report.md.
+    ("jakiganicsystems/danmakudeath/ad", "b()V", 14,
+     "sget v2, Ljakiganicsystems/danmakudeath/ad;->k:I",
+     "sget v2, Ljakiganicsystems/danmakudeath/ad;->par:I\n    xor-int/lit8 v2, v2, 0x1\n    sput v2, Ljakiganicsystems/danmakudeath/ad;->par:I\n    if-eqz v2, :par_skip\n    sget v2, Ljakiganicsystems/danmakudeath/ad;->k:I"),
+    ("jakiganicsystems/danmakudeath/ad", "b()V", 16,
+     "sput v2, Ljakiganicsystems/danmakudeath/ad;->k:I",
+     "sput v2, Ljakiganicsystems/danmakudeath/ad;->k:I\n    :par_skip"),
+
     # --- at (player weapon): the volley cadence is gated on `at.p % 5 == 0`
     #     where at.p is a per-frame counter. At 120fps that fires 2x; % 10 restores
     #     the 60fps wall-clock volley rate. Gates in the 4 weapon modes b/c/e/f. ---
@@ -476,6 +489,29 @@ RNG_FREEZE = [
 ]
 
 
+# --- extra static fields to inject into a class's smali before assembly ---
+FIELDS = {
+    "jakiganicsystems/danmakudeath/ad": [".field public static par:I"],
+}
+
+
+def inject_fields(smali_dir):
+    """Insert FIELDS lines into each class .smali (before its first .method)."""
+    n = 0
+    for cls, flines in FIELDS.items():
+        path = Path(smali_dir) / (cls + ".smali")
+        if not path.is_file():
+            sys.exit("error: %s not found (field inject)" % path)
+        lines = path.read_text(encoding="utf-8").split("\n")
+        for i, l in enumerate(lines):
+            if l.strip().startswith(".method"):
+                lines[i:i] = flines
+                n += len(flines)
+                break
+        path.write_text("\n".join(lines), encoding="utf-8")
+    return n
+
+
 def replace_methods(smali_dir):
     """Replace whole .method bodies in RNG_FREEZE. Returns count replaced."""
     total = 0
@@ -549,6 +585,7 @@ def main():
     global EDITS
     if args.no_rescale:
         EDITS = []
+        FIELDS.clear()
     if args.god:
         EDITS = EDITS + GOD_EDITS
         print("[smali] GOD MODE: player death disabled (%d extra edit, %d total)"
@@ -562,6 +599,8 @@ def main():
         disassemble(cp, args.in_dex, smali_dir)
         n = sum(1 for _ in smali_dir.rglob("*.smali"))
         print("[smali] %d classes" % n)
+        _nf = inject_fields(smali_dir)
+        print("[smali] injected %d field line(s)" % _nf)
         print("[smali] applying %d edit-spec(s)" % len(EDITS))
         edited = apply_edits(smali_dir)
         print("[smali] %d instruction lines edited" % edited)
