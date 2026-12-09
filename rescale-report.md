@@ -544,6 +544,20 @@ renumbers switch labels/data (benign) and inserts one alignment `nop`. Verified:
 `dexdump` rc=0 / 725 classes; semantic diff vs the byte-patched dex is exactly
 these value edits plus that label renumbering.
 
+##### b/w — deferred (counter tick-rate unknown + register sharing)
+
+`.C` feeds the window `%700<350` and the `.C % .A`/`% .B`/`% .F` gates, all of
+which would have to double together. But `.C` is incremented **only** in
+`e`/`f`/`g` — not in `a()`, the clear per-frame update (`a()` just integrates
+position, then `invoke-super b/a.a()`). Whether exactly one of `f`/`g` runs per
+frame (`.C` += 1/tick) or another cadence can't be settled statically, so the
+tick-rate is unknown — rescaling by guesswork could halve or double the real
+cadence. Compounding it, the periods load through shared registers: `v4=4` feeds
+`.F` (b1) and `.B` (b4) — which must double — plus `.G` (b4), which must **not**,
+within the same branch; `v2=3` feeds `.F` (b2) and `.G` (b1–b3). Doubling the
+registers corrupts `.G`, so every doubling store would need its own scratch
+register. Deferred pending a state-machine/cadence confirmation.
+
 **Remaining (6):** 2 phase windows (`b/w`, `firstaniv`) + 4
 dynamic-threshold gates (`b/i$a`, `b/q`, `b/q$a`, `b/z`). These are *not*
 mechanical doubling — they need register/field surgery now possible in smali but
