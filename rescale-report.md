@@ -228,9 +228,59 @@ differing from the original now **326** = 301 (Tasks 1+2+5+6) + **25** (this
 task; 10 sites change two bytes, 5 change one because the high byte does not
 borrow).
 
+### Class `b/ac` — bullet pattern (patched, 9 sites)
+
+`jakiganicsystems/danmakudeath/b/ac` is the next bullet-pattern class traced —
+same `d/e/f` skeleton and `a(GameBase;I)V` entry as `b/ab`, but a different
+field layout, so it was classified field-by-field. Its floats split into
+**rates** (halved) and **geometry** (left):
+
+- **Rates (halve).** `.L` is the per-tick step of the `.F` oscillator: set once
+  in `<init>`, consumed in `g:()V` as `.F ± .L` between the bounds `.I`/`.K`.
+  `.w` and `.y` are the per-difficulty bullet **speeds**, written in `d:()V`
+  (four packed-switch branches) and consumed as the speed argument of the `p.a`
+  spawn family — `p.a(FFIFFI)Z` computes `vx = cos(angle)·speed`,
+  `vy = −sin(angle)·speed`, which pins the `.w`/`.y` argument as the per-tick
+  speed (an angle would feed the trig argument, not the multiplier).
+- **Geometry (leave).** `.I`/`.K` oscillator bounds, `.c`/`.d` spawn positions,
+  `.F` oscillator state. The `f:()V`/`g:()V` local floats are angles (272.0,
+  360.0), spawn offsets (37.5, 30.0), a spread angle (174.5) and ratios
+  (0.7/0.4/0.5/0.8) — none are per-tick rates.
+
+`b/ac.<init>` — 1 site:
+
+| offset | op | before | after | field |
+|---|---|---|---|---|
+| `0x038034` | `const` | 0.3 | 0.15 | `.L` (oscillator rate) |
+
+`b/ac.d:()V` (pattern initialiser) — 8 sites, the `.w`/`.y` speed pair per
+difficulty branch:
+
+| offset | op | before | after | field |
+|---|---|---|---|---|
+| `0x0384F2` | `const` | 2.3 | 1.15 | `.w` (speed, branch 1) |
+| `0x038504` | `const/high16` | 6.0 | 3.0 | `.y` (speed, branch 1) |
+| `0x03857A` | `const` | 2.7 | 1.35 | `.w` (speed, branch 2) |
+| `0x03858C` | `const/high16` | 7.0 | 3.5 | `.y` (speed, branch 2) |
+| `0x0385AA` | `const/high16` | 3.0 | 1.5 | `.w` (speed, branch 3) |
+| `0x0385B6` | `const/high16` | 9.0 | 4.5 | `.y` (speed, branch 3) |
+| `0x0385D4` | `const/high16` | 3.5 | 1.75 | `.w` (speed, branch 4) |
+| `0x0385E0` | `const/high16` | 11.0 | 5.5 | `.y` (speed, branch 4) |
+
+**Deferred in `b/ac`:** the int fields `.B`=60 / `.C`=120 (set in `<init>`) —
+their values match 1 s / 2 s frame counts at 60 Hz, but their consumption sites
+are not yet traced, so they are **not** doubled here. The int cadence/dwell
+counters (`.t`, `.J`/`.M`, `.v`, `.x`, `.z`) are left for the int RMW pass.
+
+Verification: `dexpatch.py` exit 0, all 9 sites assert + patch, `dexdump -d`
+rc=0, every site decodes to the halved value, output size unchanged (1,013,332
+B). Bytes differing from the original now **341** = 326 (Tasks 1+2+5+6+7) +
+**15** (this task; 6 sites change two bytes because the halving borrows into the
+exponent half-word, 3 change one because it does not).
+
 ### Still pending
 
-- The other ~11 pattern classes (`b/ac`, `b/d`, `b/h`, `b/j`, `b/n`, `b/q`,
+- The other ~10 pattern classes (`b/d`, `b/h`, `b/j`, `b/n`, `b/q`,
   `b/y`, `b/z`, `b/a`, `b/m$c`, `b/s$a`) — same float-halving treatment once
   their speed/rate literals are identified.
 - Class `o` integrator: `0.98f` damping (`0x0583CE`, needs `√`), `0.375f`/`0.2f`

@@ -182,6 +182,34 @@ FLOAT_HALVINGS = [
     (0x037C5E, "h16", 0x4000, "b.ab.f  speed = 2.0"),
 ]
 
+# --- Pattern classes: per-tick float rates (continuation of the Task 7 audit) --
+# Same transform as the b/ab block above (subtract 0x0080 from the high 16-bit
+# half-word).  Each pattern class is traced field-by-field: a float that is
+# integrated per tick or passed to a bullet spawner as a SPEED/RATE is halved;
+# positions, angles, oscillator bounds, amplitudes and ratios are left alone.
+#
+# b/ac — float fields: .F oscillator state, .I/.K oscillator bounds, .c/.d spawn
+#   positions (all left).  .L oscillator rate (set once in <init>, consumed in
+#   g:()V as .F +/- .L between bounds .I/.K) and .w/.y bullet speeds (written per
+#   difficulty in d:()V) are halved.  .w/.y are the speed argument of the p.a
+#   spawn family: p.a(FFIFFI)Z computes vx=cos(angle)*speed, vy=-sin(angle)*speed,
+#   which pins the .w/.y argument as the per-tick speed.  b/ac's f:()V/g:()V local
+#   floats are angles (272.0/360.0), spawn offsets (37.5/30.0), spread angles
+#   (174.5) and ratios (0.7/0.4/0.5/0.8) — none are per-tick rates.
+PATTERN_FLOAT_HALVINGS = [
+    # b/ac.<init> — oscillator rate
+    (0x038034, "c",   0x3E99, "b/ac.<init>  .L = 0.3    (oscillator rate)"),
+    # b/ac.d:()V — per-difficulty bullet speeds .w / .y (four switch branches)
+    (0x0384F2, "c",   0x4013, "b/ac.d       .w = 2.3    (speed, branch 1)"),
+    (0x038504, "h16", 0x40C0, "b/ac.d       .y = 6.0    (speed, branch 1)"),
+    (0x03857A, "c",   0x402C, "b/ac.d       .w = 2.7    (speed, branch 2)"),
+    (0x03858C, "h16", 0x40E0, "b/ac.d       .y = 7.0    (speed, branch 2)"),
+    (0x0385AA, "h16", 0x4040, "b/ac.d       .w = 3.0    (speed, branch 3)"),
+    (0x0385B6, "h16", 0x4110, "b/ac.d       .y = 9.0    (speed, branch 3)"),
+    (0x0385D4, "h16", 0x4060, "b/ac.d       .w = 3.5    (speed, branch 4)"),
+    (0x0385E0, "h16", 0x4130, "b/ac.d       .y = 11.0   (speed, branch 4)"),
+]
+
 
 # ---------------------------------------------------------------------------
 # Dalvik assembler (only the formats this patch needs)
@@ -599,15 +627,18 @@ def patch_frame_durations(buf):
     return total
 
 
-def patch_float_halvings(buf):
-    """Halve the per-tick float rates in the b/ab bullet pattern (Task 7).
+def patch_float_halvings(buf, entries=None, note="per-tick float rates"):
+    """Halve a set of per-tick float rates (exact, size-preserving).
 
-    See FLOAT_HALVINGS above.  Halving an IEEE-754 single is exact and
-    size-preserving (exponent decrement only), so no precision is lost and no
-    instruction width changes.  Every site is asserted against its opcode and
-    current high half-word before patching, so a drifted dex fails loudly.
+    See FLOAT_HALVINGS / PATTERN_FLOAT_HALVINGS above.  Halving an IEEE-754
+    single is exact and size-preserving (exponent decrement only), so no
+    precision is lost and no instruction width changes.  Every site is asserted
+    against its opcode and current high half-word before patching, so a drifted
+    dex fails loudly.
     """
-    for off, kind, old_hi, label in FLOAT_HALVINGS:
+    if entries is None:
+        entries = FLOAT_HALVINGS
+    for off, kind, old_hi, label in entries:
         if kind == "h16":
             # const/high16 (0x15): 16-bit operand at off+2
             assert buf[off] == 0x15, \
@@ -626,9 +657,8 @@ def patch_float_halvings(buf):
             struct.pack_into("<H", buf, off + 4, old_hi - 0x0080)
         print("float halving   0x%06x: high 0x%04x -> 0x%04x   (%s)"
               % (off, old_hi, old_hi - 0x0080, label))
-    print("per-tick float rates halved: %d (exact, size-preserving)"
-          % len(FLOAT_HALVINGS))
-    return len(FLOAT_HALVINGS)
+    print("%s halved: %d (exact, size-preserving)" % (note, len(entries)))
+    return len(entries)
 
 
 def patch(data):
@@ -652,6 +682,7 @@ def patch(data):
     patch_frame_time_divisors(buf)
     patch_frame_durations(buf)
     patch_float_halvings(buf)
+    patch_float_halvings(buf, PATTERN_FLOAT_HALVINGS, "pattern-class float rates")
     for i, unit in enumerate(block):
         struct.pack_into("<H", buf, insns_off + (REGION_START + i) * 2, unit)
 
