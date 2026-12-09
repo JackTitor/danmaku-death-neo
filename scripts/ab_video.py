@@ -169,6 +169,8 @@ def main():
     ap.add_argument("--apk120", default=str(d / "danmaku_death-x86_64-stats-god-rngfix-120hz.apk"))
     ap.add_argument("--outdir", default=str(d / "video"))
     ap.add_argument("--seconds", type=int, default=10)
+    ap.add_argument("--pad-before", type=float, default=3.0,
+                    help="seconds of stage intro to include before combat start")
     ap.add_argument("--adb")
     ap.add_argument("--font", default="arial.ttf")
     ap.add_argument("--compose-only", action="store_true",
@@ -196,8 +198,8 @@ def main():
     o120 = detect_onset(ff, r, outdir / "_onset_120.txt")
     print("[sync] onset60=%s onset120=%s  offset=%s" % (
         o60, o120, None if None in (o60, o120) else round(o60 - o120, 3)))
-    trim_l = o60 if o60 is not None else 5.0
-    trim_r = o120 if o120 is not None else 5.0
+    trim_l = max(0.0, (o60 if o60 is not None else 5.0) - args.pad_before)
+    trim_r = max(0.0, (o120 if o120 is not None else 5.0) - args.pad_before)
     compose(ff, l, r, outdir / "compare_60_vs_120.mp4",
             "60Hz (reference)", "120Hz WIP", args.font,
             trim_l, trim_r, seconds=args.seconds)
