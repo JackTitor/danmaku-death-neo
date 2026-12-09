@@ -422,10 +422,36 @@ Resolves the items deferred in the `b/d` section above: ring `p.a` speed
 0, size 1,013,332 B, differing bytes **519** = 512 + 7, `dexdump -d` rc=0 / 725
 classes.
 
+### Periodic effect gates: `rem` cadence (patched, 4 sites)
+
+The only `rem-int/lit8` gates whose dividend is a confirmed per-tick counter
+(`iget .X; add-int/lit8 …, #1; iput .X`) — found by tracing every `rem` gate in
+the dex to a global per-tick-counter registry. Doubling the modulus halves the
+firing frequency, exactly compensating for 2× ticks → identical effect density.
+
+| offset | method | before | after | gate |
+|---|---|---|---|---|
+| `0x065C2C` | `m.c` | `l.f % 6` | `% 12` | trail particle |
+| `0x065CA6` | `m.c` | `l.f % 4` | `% 8` | trail particle |
+| `0x065CFA` | `m.c` | `l.f % 6` | `% 12` | trail particle |
+| `0x06EFDE` | `o.c` | `(o.r/3) % 16` | `% 32` | spark |
+
+**Explicitly NOT changed** (not per-tick counters / absolute time math):
+`ad.b` `%3600`/`%60`/`%10` and `ad.k` `%1000` (ms→H:MM:SS HUD clock), `ae.a`
+digit math. Changing these would break the clock, not preserve it.
+
+Verification: exit 0, size 1,013,332 B, differing bytes **523** = 519 + 4,
+`dexdump -d` rc=0 / 725 classes.
+
 ### Still pending
 
 - `b/d` `.E` modulo gate (`0x040886`): `.e:J` advances outside the dex, so the
   9-fan's firing period can't be rescaled without confirming that counter's
   semantics (per-frame vs per-ms).
-- The 197 int RMW sites: classify frame-counted durations (double) vs cadence
-  counters (leave).
+- The remaining ~270 int read-modify-write counters (classes `j`, `m`, `o`,
+  `ao`, `ap`, `aq`, `w`, `s$a`, …): heterogeneous — type/scale buckets
+  (`o.f`), age counters compared to per-difficulty **fields** (not inline
+  constants, so no mechanical threshold to double), and state-machine steps.
+  These are NOT safely bulk-rescalable; only the 4 verified periodic gates above
+  were touched. Any further change needs per-counter tracing and is mostly
+  visual-cosmetic or must be left.

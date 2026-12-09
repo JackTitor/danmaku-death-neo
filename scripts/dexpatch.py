@@ -367,6 +367,18 @@ BD2_FLOAT_HALVINGS = [
     (0x03FF30, "h16", 0x3F80, "b/d.a .q -= 1.0/tick (frame countdown)"),
 ]
 
+# Per-tick periodic EFFECT gates: every-N-ticks emission driven by a confirmed
+# per-tick counter (l.f spawn-age in m.c trails %6/%4/%6; o.r/3 age in o.c
+# spark %16).  Doubling the rem modulus halves the firing frequency, matching
+# the doubled tick rate -> identical effect density at 120 Hz.  The HUD clock /
+# digit math (ad.b %3600/%60/%10, ae.a) is NOT a per-tick counter and is left.
+REM_PERIOD_GATES = [
+    (0x065C2C, 6, 12, "m.c trail l.f%6 -> %12"),
+    (0x065CA6, 4, 8,  "m.c trail l.f%4 -> %8"),
+    (0x065CFA, 6, 12, "m.c trail l.f%6 -> %12"),
+    (0x06EFDE, 16, 32, "o.c spark (o.r/3)%16 -> %32"),
+]
+
 
 # --- Class o: bullet integrator per-tick decays ----------------------------
 # o.p = alpha (faded 0.035/tick in e/f/g/a), o.q = fade timer (q -= 6/tick,
@@ -881,6 +893,18 @@ def patch_class_o(buf):
     return total
 
 
+def patch_rem_lit8(buf, off, old, new, label):
+    """Assert `rem-int/lit8 vA, vB, #old` (opcode 0xdc) at off and rewrite the
+    signed 8-bit modulus (at off+3) to #new.  Size-preserving."""
+    if buf[off] != 0xDC:
+        raise SystemExit("0x%06x: not rem-int/lit8 (0x%02x)" % (off, buf[off]))
+    cur = buf[off + 3]
+    if cur != (old & 0xFF):
+        raise SystemExit("0x%06x: expected rem modulus #%d, found #%d" % (off, old, cur))
+    buf[off + 3] = new & 0xFF
+    print("rem modulus  0x%06x: #%d -> #%d   (%s)" % (off, old, new, label))
+
+
 def patch_h16(buf, off, old_hi, new_hi, label):
     """Assert `const/high16` (0x15) with high half-word old_hi at off+2 and
     rewrite it to new_hi (e.g. a float doubling 40.0->80.0).  Size-preserving."""
@@ -936,6 +960,8 @@ def patch(data):
                          "pattern-class float rates batch3 (b/z b/m b/s$a)")
     patch_const32_float(buf, *BZ_RAMP_SQRT)
     patch_bd_extra(buf)
+    for off, old, new, label in REM_PERIOD_GATES:
+        patch_rem_lit8(buf, off, old, new, label)
     for i, unit in enumerate(block):
         struct.pack_into("<H", buf, insns_off + (REGION_START + i) * 2, unit)
 
