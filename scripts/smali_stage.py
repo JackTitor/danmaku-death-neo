@@ -358,17 +358,12 @@ EDITS = [
     ("jakiganicsystems/danmakudeath/bb", "e()V", 0,
      "const/4 v9, 0x0",
      "sget v0, Ljakiganicsystems/danmakudeath/bb;->bep:I\n    xor-int/lit8 v0, v0, 0x1\n    sput v0, Ljakiganicsystems/danmakudeath/bb;->bep:I\n    if-eqz v0, :bep_run\n    return-void\n:bep_run\n    const/4 v9, 0x0"),
-    # --- b/a.b(I): stage-bg/galaxy scroll + stage-script sequencer (base of
-    #     b/aa stage bg and firstaniv intro). b/a.g += p1 per tick IS the galaxy
-    #     scroll; crossing b/a.f[i] advances galaxy layers and stage segments (last
-    #     layer = stage-end transition). Authored for 60fps, so at 120Hz it runs 2x.
-    #     Gate every other tick via parity (bap) so the rate matches 60Hz WITHOUT
-    #     truncating p1 — a plain p1>>1 turned p1=1 into 0, freezing the script so
-    #     the boss never reached its damage/death phase (immortal). This halves
-    #     galaxy scroll + intro animation + stage pacing, and keeps the boss hittable.
-    ("jakiganicsystems/danmakudeath/b/a", "b(I)V", 0,
-     "iget-object v0, p0, Ljakiganicsystems/danmakudeath/b/a;->j:Ljakiganicsystems/danmakudeath/b/ag;",
-     "sget v0, Ljakiganicsystems/danmakudeath/b/a;->bap:I\n    xor-int/lit8 v0, v0, 0x1\n    sput v0, Ljakiganicsystems/danmakudeath/b/a;->bap:I\n    if-eqz v0, :bap_run\n    return-void\n:bap_run\n    iget-object v0, p0, Ljakiganicsystems/danmakudeath/b/a;->j:Ljakiganicsystems/danmakudeath/b/ag;"),
+    # --- b/a.b(I) needs NO rescale: it already receives a proper per-frame delta
+    #     (p1) from the stage driver, so at 120Hz its rate is already correct
+    #     (verified: boss-HP depletion ∝ timer ~= the 60Hz build). Do NOT edit it.
+    #     A p1>>1 shr truncated p1=1 to 0 and froze the stage script => boss immortal;
+    #     a parity halving made the boss HP deplete at half rate => "health doubled".
+    #     Both wrong; leaving b/a untouched is correct.
 ]
 
 
@@ -512,7 +507,6 @@ RNG_FREEZE = [
 FIELDS = {
     "jakiganicsystems/danmakudeath/ad": [".field public static par:I"],
     "jakiganicsystems/danmakudeath/bb": [".field public static bep:I"],
-    "jakiganicsystems/danmakudeath/b/a": [".field public static bap:I"],
 }
 
 
