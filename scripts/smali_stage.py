@@ -319,6 +319,13 @@ EDITS = [
     ("jakiganicsystems/danmakudeath/ad", "b(III)V", 5,
      "div-int/lit16 v5, p3, 0xe10",
      "div-int/lit8 p3, p3, 0x2\n    div-int/lit16 v5, p3, 0xe10"),
+    # --- at (player weapon): the volley cadence is gated on `at.p % 5 == 0`
+    #     where at.p is a per-frame counter. At 120fps that fires 2x; % 10 restores
+    #     the 60fps wall-clock volley rate. Gates in the 4 weapon modes b/c/e/f. ---
+    ("jakiganicsystems/danmakudeath/at", "b", 93, "const-wide/16 v3, 0x5", "const-wide/16 v3, 0xa"),
+    ("jakiganicsystems/danmakudeath/at", "c", 21, "const-wide/16 v2, 0x5", "const-wide/16 v2, 0xa"),
+    ("jakiganicsystems/danmakudeath/at", "e", 9,  "const-wide/16 v2, 0x5", "const-wide/16 v2, 0xa"),
+    ("jakiganicsystems/danmakudeath/at", "f", 21, "const-wide/16 v2, 0x5", "const-wide/16 v2, 0xa"),
 ]
 
 
