@@ -573,15 +573,33 @@ benign label/alignment artifacts.
 nothing previously dead — the earlier dead-element concern did not apply.
 Verified: dexdump rc=0 / 725 classes; only the b/z `rem` changed.
 
-**Remaining (4):** `firstaniv` (window) + `b/i$a`, `b/q`, `b/q$a`
-(dynamic-threshold). Deferred because their gate counters' per-tick rate can't be
-established statically: `firstaniv/a` is **not** a `b/a` state-machine subclass
-(its `a()` is a float helper `return b(f,f)`), and `.z` is `+=1` in ~9 phase
-methods while also feeding a complementary `(.z+60)%120` window (so the `+60`
-offset would have to double too); `b/q` has no `+1` increment of its gate counter
-and no resolvable superclass dispatch; `b/q$a`/`b/i$a` are nested entities whose
-threshold is a computed/virtual method. These need a runtime/parent-object trace,
-not static guessing.
+##### b/q, b/q$a, b/i$a — done (nested child gates on parent fields)
+
+`.A` (b/q), `X=b/i$b.b` (b/i$a) counters advance in the parent's per-frame `a()`
+(b/a subclass), and each gate doubles a `rem` modulus plus its parent-field
+threshold:
+
+| gate | modulus | threshold (parent field, via getter) |
+|---|---|---|
+| `b/q.g` `(.A % 7) >= .C` | `%7 -> %14` | `.C` 4/3/2/2 -> 8/6/4/4 (scratch v0 in b/q.d) |
+| `b/q$a.a` `(.j % 7) < b/q.a()` | `%7 -> %14` | b/q `.E` 3->6, 2->4 (getter returns .E) |
+| `b/i$a.a` `(X%80) < b/i.d()` | `%80 -> %160` (lit16) | b/i `.B` 12/20/25/40/40 -> 24/40/50/80/80 |
+
+`X%6==0` (b/i$a) was already doubled to `%12` in the 81-gate pass. Shared regs
+(`v5/v3/v2` in b/q.d) that also feed non-per-tick `.u`/`.E` were redirected
+through scratch `v0`. Because b/i overloads `d()` (getter vs setter),
+`smali_stage` now addresses methods by full signature when the spec contains
+`(`. Verified each: dexdump rc=0 / 725 classes, diffs are only the intended
+value/scratch edits.
+
+**Remaining (1):** `firstaniv`.
+
+`firstaniv/a` (b/a subclass, `.z` per-tick) is a *counter-meets-target pulse*: the
+two complementary windows `%120<60` and `(z+60)%120<60` only evaluate on ticks
+where `.z == .C`, and `.C` itself advances by `(int)easing(.z, 11.75)` each such
+catch via a custom `firstaniv/a.b(FF)F`. Doubling the window moduli/offsets
+without halving that `.C` advance rate would desync the pulse, and the easing
+`b(FF)F` can't be resolved statically — so this one is left rather than guessed.
 
 ### Still pending
 

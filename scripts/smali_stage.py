@@ -114,6 +114,50 @@ EDITS = [
     #     activates nothing new (the earlier dead-element worry did not apply). ---
     ("jakiganicsystems/danmakudeath/b/z", "f", 177,
      "rem-int/lit16 v0, v0, 0x96", "rem-int/lit16 v0, v0, 0x12c"),
+    # --- b/q: window (.A % 7) < .C  ->  (.A % 14) < 2*.C.  .C per-diff 4/3/2/2 -->
+    #     8/6/4/4; v5/v3/v2 also feed .u/.E (spawn params / a() getter, not
+    #     per-tick), so each .C store is redirected through scratch v0. ---
+    ("jakiganicsystems/danmakudeath/b/q", "g", 13,
+     "rem-int/lit8 v0, v0, 0x7", "rem-int/lit8 v0, v0, 0xe"),
+    ("jakiganicsystems/danmakudeath/b/q", "d", 65,
+     "iput v2, p0, Ljakiganicsystems/danmakudeath/b/q;->C:I",
+     "const/16 v0, 0x4\n    iput v0, p0, Ljakiganicsystems/danmakudeath/b/q;->C:I"),
+    ("jakiganicsystems/danmakudeath/b/q", "d", 51,
+     "iput v2, p0, Ljakiganicsystems/danmakudeath/b/q;->C:I",
+     "const/16 v0, 0x4\n    iput v0, p0, Ljakiganicsystems/danmakudeath/b/q;->C:I"),
+    ("jakiganicsystems/danmakudeath/b/q", "d", 41,
+     "iput v3, p0, Ljakiganicsystems/danmakudeath/b/q;->C:I",
+     "const/16 v0, 0x6\n    iput v0, p0, Ljakiganicsystems/danmakudeath/b/q;->C:I"),
+    ("jakiganicsystems/danmakudeath/b/q", "d", 31,
+     "iput v5, p0, Ljakiganicsystems/danmakudeath/b/q;->C:I",
+     "const/16 v0, 0x8\n    iput v0, p0, Ljakiganicsystems/danmakudeath/b/q;->C:I"),
+    # --- b/q$a: child gate (.j % 7) < b/q.a(parent); parent a() returns .E.
+    #     %7->%14 and parent .E 3->6 (b1), 2->4 (b2); 0 stays. .E stores share
+    #     v3/v2 with .u/.C, so redirect through scratch v0 in b/q.d. ---
+    ("jakiganicsystems/danmakudeath/b/q$a", "a", 48,
+     "rem-int/lit8 v0, v0, 0x7", "rem-int/lit8 v0, v0, 0xe"),
+    ("jakiganicsystems/danmakudeath/b/q", "d", 40,
+     "iput v2, p0, Ljakiganicsystems/danmakudeath/b/q;->E:I",
+     "const/16 v0, 0x4\n    iput v0, p0, Ljakiganicsystems/danmakudeath/b/q;->E:I"),
+    ("jakiganicsystems/danmakudeath/b/q", "d", 30,
+     "iput v3, p0, Ljakiganicsystems/danmakudeath/b/q;->E:I",
+     "const/16 v0, 0x6\n    iput v0, p0, Ljakiganicsystems/danmakudeath/b/q;->E:I"),
+    # --- b/i$a: gate (X%12==0) && (X%80 < b/i.d(parent)); d() returns .B.
+    #     %80 -> %160 (lit8->lit16) and parent .B 12/20/25/40/40 -> 24/40/50/80/80.
+    #     b/i .B stores are const/16 v0 (own scratch) so no sharing; full-sig
+    #     addressing because b/i overloads d() (getter d(b/i)I vs setter d()V). ---
+    ("jakiganicsystems/danmakudeath/b/i$a", "a()V", 88,
+     "rem-int/lit8 v0, v0, 0x50", "rem-int/lit16 v0, v0, 0xa0"),
+    ("jakiganicsystems/danmakudeath/b/i", "<init>()V", 20,
+     "const/16 v0, 0x28", "const/16 v0, 0x50"),
+    ("jakiganicsystems/danmakudeath/b/i", "d()V", 28,
+     "const/16 v0, 0xc", "const/16 v0, 0x18"),
+    ("jakiganicsystems/danmakudeath/b/i", "d()V", 55,
+     "const/16 v0, 0x14", "const/16 v0, 0x28"),
+    ("jakiganicsystems/danmakudeath/b/i", "d()V", 65,
+     "const/16 v0, 0x19", "const/16 v0, 0x32"),
+    ("jakiganicsystems/danmakudeath/b/i", "d()V", 74,
+     "const/16 v0, 0x28", "const/16 v0, 0x50"),
 ]
 
 
@@ -201,13 +245,15 @@ def assemble(cp, smalidir, outdex):
 
 
 def smali_methods(text):
-    """Yield (start_line, end_line, name, [instr line indices]) for each .method."""
+    """Yield (start_line, end_line, full_sig, [instr line indices]) for each .method.
+    full_sig is e.g. 'd()V' — a method spec matches it exactly when the spec
+    contains '(', else by bare name (single-overload methods)."""
     lines = text.split("\n")
     cur = None
     for i, ln in enumerate(lines):
         s = ln.strip()
         if s.startswith(".method"):
-            cur = [i, None, s.split()[-1].split("(")[0], []]
+            cur = [i, None, s.split()[-1], []]
         elif s.startswith(".end method") and cur:
             cur[1] = i
             yield cur
@@ -230,8 +276,11 @@ def apply_edits(smali_dir):
         text = path.read_text(encoding="utf-8")
         lines = text.split("\n")
         hits = []
-        for (_s, _e, name, ins) in smali_methods(text):
-            if name != meth:
+        for (_s, _e, fsig, ins) in smali_methods(text):
+            if "(" in meth:
+                if fsig != meth:
+                    continue
+            elif fsig.split("(")[0] != meth:
                 continue
             if idx < len(ins) and lines[ins[idx]].strip() == expect:
                 hits.append(ins[idx])
