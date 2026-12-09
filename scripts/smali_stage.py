@@ -209,6 +209,30 @@ EDITS = [
     ("jakiganicsystems/danmakudeath/b/g", "d()V", 83, "const/16 v0, 0x37", "const/16 v0, 0x6e"),
     ("jakiganicsystems/danmakudeath/b/g", "g()V", 8, "const/16 v1, 0xa", "const/16 v1, 0x14"),
     ("jakiganicsystems/danmakudeath/b/g", "g()V", 19, "const/16 v1, 0x14", "const/16 v1, 0x28"),
+    # --- b/n: int timeline (.t thresholds) + divisor fields (.u/.v).  Floats
+    #     already rescaled in batch2.  .u br0 uses v5=50, shared with .B br3=50
+    #     (a count, not a period) -> redirect .u store via scratch v0=100. ---
+    ("jakiganicsystems/danmakudeath/b/n", "d()V", 26,
+     "iput v5, p0, Ljakiganicsystems/danmakudeath/b/n;->u:I",
+     "const/16 v0, 0x64\n    iput v0, p0, Ljakiganicsystems/danmakudeath/b/n;->u:I"),
+    ("jakiganicsystems/danmakudeath/b/n", "d()V", 44, "const/16 v0, 0x2d", "const/16 v0, 0x5a"),   # .u 45->90
+    ("jakiganicsystems/danmakudeath/b/n", "d()V", 55, "const/16 v0, 0x23", "const/16 v0, 0x46"),   # .u 35->70
+    ("jakiganicsystems/danmakudeath/b/n", "d()V", 69, "const/16 v0, 0x1e", "const/16 v0, 0x3c"),   # .u 30->60
+    ("jakiganicsystems/danmakudeath/b/n", "d()V", 82, "const/16 v0, 0x1b", "const/16 v0, 0x36"),   # .u 27->54
+    ("jakiganicsystems/danmakudeath/b/n", "d()V", 27, "const/16 v0, 0xb4", "const/16 v0, 0x168"),  # .v 180->360
+    ("jakiganicsystems/danmakudeath/b/n", "d()V", 46, "const/16 v0, 0xaa", "const/16 v0, 0x154"),  # .v 170->340
+    ("jakiganicsystems/danmakudeath/b/n", "d()V", 57, "const/16 v0, 0x91", "const/16 v0, 0x122"),  # .v 145->290
+    ("jakiganicsystems/danmakudeath/b/n", "d()V", 71, "const/16 v0, 0x82", "const/16 v0, 0x104"),  # .v 130->260
+    ("jakiganicsystems/danmakudeath/b/n", "d()V", 84, "const/16 v0, 0x78", "const/16 v0, 0xf0"),   # .v 120->240
+    ("jakiganicsystems/danmakudeath/b/n", "f()V", 120, "const/16 v1, 0x2b", "const/16 v1, 0x56"),  # phase 43->86
+    ("jakiganicsystems/danmakudeath/b/n", "f()V", 127, "const/16 v1, 0x56", "const/16 v1, 0xac"),  # phase 86->172
+    ("jakiganicsystems/danmakudeath/b/n", "f()V", 132, "const/16 v1, 0x12c", "const/16 v1, 0x258"),# .t<300->600
+    ("jakiganicsystems/danmakudeath/b/n", "f()V", 142, "const/16 v1, 0x5a", "const/16 v1, 0xb4"),  # .t<90->180
+    ("jakiganicsystems/danmakudeath/b/n", "f()V", 149, "const/16 v1, 0x3c", "const/16 v1, 0x78"),  # .t<60->120
+    ("jakiganicsystems/danmakudeath/b/n", "f()V", 191, "const/16 v1, 0x58", "const/16 v1, 0xb0"),  # .t>=88->176
+    ("jakiganicsystems/danmakudeath/b/n", "f()V", 208, "const/16 v1, 0x64", "const/16 v1, 0xc8"),  # .t<100->200
+    ("jakiganicsystems/danmakudeath/b/n", "f()V", 215, "const/16 v1, 0x78", "const/16 v1, 0xf0"),  # .t<120->240
+    ("jakiganicsystems/danmakudeath/b/n", "f()V", 235, "const/16 v1, 0x14", "const/16 v1, 0x28"),  # .t<20->40
 ]
 
 
