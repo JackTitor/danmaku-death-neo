@@ -358,6 +358,15 @@ BATCH3_FLOAT_HALVINGS = [
 BZ_RAMP_SQRT = (0x057C28, 0x48A02800, 0x47A02800,
                 "b/z.g sqrt(328000)->sqrt(82000) (half of ramp base)")
 
+# b/d deferred items: the ring emitter and p.e spawn speeds (arg5/arg4 of
+# p.a(FFIFIFFI)V / p.e(FFIIFFI)V = o.i speed) and the .q per-tick countdown.
+# .E modulo gate left alone (its .e:J counter advances outside the dex).
+BD2_FLOAT_HALVINGS = [
+    (0x040AB4, "c", 0x4033, "b/d ring p.a speed = 2.8 (arg5)"),
+    (0x040BDE, "c", 0x4026, "b/d.j p.e speed = 2.6 (arg4)"),
+    (0x03FF30, "h16", 0x3F80, "b/d.a .q -= 1.0/tick (frame countdown)"),
+]
+
 
 # --- Class o: bullet integrator per-tick decays ----------------------------
 # o.p = alpha (faded 0.035/tick in e/f/g/a), o.q = fade timer (q -= 6/tick,
@@ -872,6 +881,31 @@ def patch_class_o(buf):
     return total
 
 
+def patch_h16(buf, off, old_hi, new_hi, label):
+    """Assert `const/high16` (0x15) with high half-word old_hi at off+2 and
+    rewrite it to new_hi (e.g. a float doubling 40.0->80.0).  Size-preserving."""
+    if buf[off] != 0x15:
+        raise SystemExit("0x%06x: not const/high16 (0x%02x)" % (off, buf[off]))
+    cur = struct.unpack_from("<H", buf, off + 2)[0]
+    if cur != old_hi:
+        raise SystemExit("0x%06x: expected hi=0x%04x, found 0x%04x"
+                         % (off, old_hi, cur))
+    struct.pack_into("<H", buf, off + 2, new_hi)
+    print("h16 float    0x%06x: 0x%04x -> 0x%04x   (%s)" % (off, old_hi, new_hi, label))
+
+
+def patch_bd_extra(buf):
+    """b/d deferred items: ring + p.e spawn speeds and the .q frame countdown
+    (halve), plus d$a's 40-frame angular sweep (double both the tick cap and the
+    per-tick step so the sweep takes 80 ticks = same real time).  The .E modulo
+    gate is intentionally NOT touched (see report: .e:J's advance is external)."""
+    n = patch_float_halvings(buf, BD2_FLOAT_HALVINGS, "b/d extra (ring/p.e/.q)")
+    patch_const16(buf, 0x03F9A0, 40, 80, "b/d$a sweep tick cap 40 -> 80")
+    patch_h16(buf, 0x03FB2A, 0x4220, 0x42A0, "b/d$a sweep step (360-b)/40 -> /80")
+    print("b/d extras rescaled: %d sites" % (n + 2))
+    return n + 2
+
+
 def patch(data):
     header = parse_header(data)
     code_off, midx = find_method(
@@ -901,6 +935,7 @@ def patch(data):
     patch_float_halvings(buf, BATCH3_FLOAT_HALVINGS,
                          "pattern-class float rates batch3 (b/z b/m b/s$a)")
     patch_const32_float(buf, *BZ_RAMP_SQRT)
+    patch_bd_extra(buf)
     for i, unit in enumerate(block):
         struct.pack_into("<H", buf, insns_off + (REGION_START + i) * 2, unit)
 

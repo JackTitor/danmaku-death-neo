@@ -322,12 +322,20 @@ role**, not magnitude: `p.a(FFIFFI)Z` is `(x, y, int, speed, angle, int)` with
 | `0x040B5A` | `const/high16` | 4.0 | 2.0 | `j` spawn speed |
 | `0x040B9C` | `const/high16` | 4.0 | 2.0 | `j` spawn speed |
 
-**Deferred in `b/d`:** the ring emitter `p.a(FFIFIFFI)V` @`0x040abc`
-(`.G`=14.0/8.0, inline `2.8`), the `p.e(FFIIFFI)V` @`0x040bf4` call (inline
-`2.6`), the `.q`/`1.0` per-tick countdown (possibly `−0.5`), the `.E` `rem-float`
-modulo period (40–68, likely a frame period to double), the `.e:J` elapsed counter
-and the methods `m`/`n`/`o` `d$a.a(F)` spawn path. Each needs its own call-role
-trace before it is touched.
+**Deferred item resolved (follow-up commit):** the ring emitter `p.a(FFIFIFFI)V`
+speed `2.8`→`1.4` (`0x040AB4`, arg5), the `p.e(FFIIFFI)V` speed `2.6`→`1.3`
+(`0x040BDE`, arg4), the `.q` frame countdown `1.0`→`0.5` (`0x03FF30`), and the
+`d$a` 40-frame angular sweep (`.b += .h`, `.h=(360−.b)/40`, capped at `.j`=40)
+— rescaled by doubling both the tick cap `40`→`80` (`0x03F9A0`) and the per-tick
+step divisor `40.0`→`80.0` (`0x03FB2A`), so the sweep spans 80 ticks = the same
+real time. Previously this subsection read "Deferred".
+
+**Still deferred in `b/d`:** the `.E` `rem-float` modulo gate
+(`0x040886`, period 40–68). It fires the 9-fan when `(float).e % .E == 0`, but
+`.e:J` is **only ever reset to 0** in the dex (method `t`) — its per-frame
+advance is external (native/JNI or superclass), so it can't be confirmed as a
+per-frame vs per-ms counter without inspecting that code. Left unchanged to
+avoid the `b/ab`-style false premise.
 
 Verification: `dexpatch.py` exit 0, all 14 sites assert + patch, `dexdump -d`
 rc=0 / 725 classes, every site decodes to the halved value, output size unchanged
@@ -406,7 +414,18 @@ Verification: `dexpatch.py` exit 0, all 29 halving sites + the sqrt const edit
 assert + patch, `dexdump -d` rc=0 / 725 classes, size 1,013,332 B, differing
 bytes **512** = 468 + 44.
 
+### b/d follow-up: ring / p.e / .q / d$a sweep (patched, 5 sites)
+
+Resolves the items deferred in the `b/d` section above: ring `p.a` speed
+`2.8`→`1.4`, `p.e` speed `2.6`→`1.3`, `.q` countdown `1.0`→`0.5`, and the
+`d$a` 40-frame sweep doubled (`40`→`80` cap, `40.0`→`80.0` step). Verified: exit
+0, size 1,013,332 B, differing bytes **519** = 512 + 7, `dexdump -d` rc=0 / 725
+classes.
+
 ### Still pending
 
+- `b/d` `.E` modulo gate (`0x040886`): `.e:J` advances outside the dex, so the
+  9-fan's firing period can't be rescaled without confirming that counter's
+  semantics (per-frame vs per-ms).
 - The 197 int RMW sites: classify frame-counted durations (double) vs cadence
   counters (leave).
