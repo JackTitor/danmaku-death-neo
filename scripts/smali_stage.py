@@ -332,6 +332,11 @@ EDITS = [
     ("jakiganicsystems/danmakudeath/ao", "<clinit>", 0,
      'const/high16 v0, 0x41800000    # 16.0f',
      'const/high16 v0, 0x41000000    # 8.0f'),
+    # --- z (background dust/galaxy layer): per-frame scroll + scale steps were
+    #     un-halved, so the galaxy scrolled/zoomed 2x at 120fps. Halve them.
+    #     (0.08 scroll d/e, 0.004 scale f/g -> 0.04 / 0.002) ---
+    ("jakiganicsystems/danmakudeath/z", "a", 1, 'const v4, 0x3b83126f    # 0.004f', 'const v4, 0x3b03126f    # 0.002f'),
+    ("jakiganicsystems/danmakudeath/z", "a", 2, 'const-wide v2, 0x3fb47ae147ae147bL    # 0.08', 'const-wide v2, 0x3fa47ae147ae147bL    # 0.04'),
 ]
 
 
@@ -447,6 +452,52 @@ GOD_EDITS = [
 ]
 
 
+# --- RNG freeze (diff builds only, enabled via --rng-fixed): replace the three
+#     public Mersenne-Twister entry points with constants so the simulation is
+#     fully deterministic AND independent of call count. This is what lets a
+#     60Hz and a 120Hz run be compared frame-for-frame: at the same game-time
+#     both feeds identical values to the game even though 120Hz calls the RNG
+#     ~2x as often. Derivations (aw.a(I)/a(F)/c(I)/d) call these, so freezing
+#     the three primitives covers everything.
+#     (class_path, exact .method declaration line, new body lines)
+RNG_FREEZE = [
+    ("jakiganicsystems/danmakudeath/aw", ".method public static final b()D",
+     ["    .locals 2",
+      "    const-wide v0, 0x3fe0000000000000L    # 0.5",
+      "    return-wide v0"]),
+    ("jakiganicsystems/danmakudeath/aw", ".method public static final c()F",
+     ["    .locals 1",
+      "    const/high16 v0, 0x3f000000    # 0.5f",
+      "    return v0"]),
+    ("jakiganicsystems/danmakudeath/aw", ".method public static b(I)I",
+     ["    .locals 2",
+      "    div-int/lit8 v0, p0, 0x2",
+      "    return v0"]),
+]
+
+
+def replace_methods(smali_dir):
+    """Replace whole .method bodies in RNG_FREEZE. Returns count replaced."""
+    total = 0
+    for cls, decl, body in RNG_FREEZE:
+        path = Path(smali_dir) / (cls + ".smali")
+        if not path.is_file():
+            sys.exit("error: %s not found (rng-freeze)" % path)
+        lines = path.read_text(encoding="utf-8").split("\n")
+        start = next((i for i, l in enumerate(lines) if l.strip() == decl), None)
+        if start is None:
+            sys.exit("error: rng-freeze decl not found: %r in %s" % (decl, path))
+        end = next((j for j in range(start + 1, len(lines))
+                    if lines[j].strip() == ".end method"), None)
+        if end is None:
+            sys.exit("error: rng-freeze .end method not found for %r" % decl)
+        lines = lines[:start + 1] + body + lines[end:]
+        path.write_text("\n".join(lines), encoding="utf-8")
+        total += 1
+        print("  rng-freeze %s  %s" % (cls, decl.strip()))
+    return total
+
+
 def apply_edits(smali_dir):
     total = 0
     # Process per (class, method) in DESCENDING instruction-index order: a
@@ -488,10 +539,17 @@ def main():
     ap.add_argument("--keep", action="store_true", help="keep the disassembled smali dir")
     ap.add_argument("--god", action="store_true",
                     help="debug build: disable player death (invincible)")
+    ap.add_argument("--rng-fixed", action="store_true",
+                    help="diff build: freeze the RNG to constants (deterministic)")
+    ap.add_argument("--no-rescale", action="store_true",
+                    help="skip the 120Hz rescale edits (apply only --god/--rng-fixed); "
+                         "used to build a deterministic 60Hz baseline")
     args = ap.parse_args()
 
+    global EDITS
+    if args.no_rescale:
+        EDITS = []
     if args.god:
-        global EDITS
         EDITS = EDITS + GOD_EDITS
         print("[smali] GOD MODE: player death disabled (%d extra edit, %d total)"
               % (len(GOD_EDITS), len(EDITS)))
@@ -506,7 +564,11 @@ def main():
         print("[smali] %d classes" % n)
         print("[smali] applying %d edit-spec(s)" % len(EDITS))
         edited = apply_edits(smali_dir)
-        print("[smali] %d instruction lines edited; assembling" % edited)
+        print("[smali] %d instruction lines edited" % edited)
+        if args.rng_fixed:
+            nf = replace_methods(smali_dir)
+            print("[smali] RNG FROZEN: %d methods replaced (deterministic)" % nf)
+        print("[smali] assembling")
         assemble(cp, smali_dir, args.out_dex)
         print("[smali] wrote %s (%d bytes)" % (args.out_dex, os.path.getsize(args.out_dex)))
         if args.keep:
