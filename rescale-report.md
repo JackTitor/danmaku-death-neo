@@ -337,11 +337,36 @@ rc=0 / 725 classes, every site decodes to the halved value, output size unchange
 `.A`→1.8/1.9/2.25, `.C`→2.25/2.5/3.0, `v3`+inline→2.0, while the untouched
 `.z`=2.5 angular spread and the method-`i` `5.0`/`4.0` fan constants remain.
 
+### Classes `b/h`, `b/j`, `b/n`, `b/q`, `b/y` — bullet patterns (patched, 53 sites)
+
+Same per-tick-rate treatment. Speeds = fields consumed as the speed arg of the
+`p.a`/`p.b`/`p.c`/`p.d` spawners (`(FFIFFI)`→arg3, `(FFIIFFI)`→arg4,
+`(FFIFIFFI)`→arg5), plus inline speed literals. Angular **rates** (a field/step
+added or subtracted per tick and later clamped as an angle) are also halved;
+absolute angles, spread bounds, ratios and positions stay.
+
+| class | sites | what is halved |
+|---|---|---|
+| `b/h` | 9 | per-difficulty speeds `.x` (1.7 shared `v2`, 3.5), `.y` (3.8/4.3/7.0), `.A` (4.0/4.5/6.5, shared `v3`=5.0 for `.y`+`.A` br3) |
+| `b/j` | 17 | speeds `.B` (3.0 shared `v4`/3.2/3.5/4.0), `.E` (3.7/4.3 shared `v6`/3.0), `.G` (2.4/2.7/3.1 shared `v5`) + inline `f()` ramp 3.0/2.76/2.52/2.28/2.04/1.8/1.56/1.32 |
+| `b/n` | 10 | speed `.x` (3.4/3.5 shared `v3`/4.0/4.7/5.2) + angular rate `.z` (1.0/1.4/2.1/2.8, 3.5 shared `v3`) + inline `p.d` speed 3.0 |
+| `b/q` | 6 | speed `.w` (3.5 `<init>`/3.8 `d`) + angular rate `.r`=0.4 + inline `p.a` speeds 9.0/4.0/5.4 |
+| `b/y` | 11 | speeds `.E` (4.0/4.2/4.5/5.3), `.H` (3.4/3.6/3.85/4.3) + angular rates `.D`=0.1 step, `.w`+=0.6, `.L`+=13.5 |
+
+`b/a` (base class) has **no** bullet spawners — its floats (4.0/10.0/9.0/6.0,
+0.4) feed HUD/effect draw calls, so nothing is halved.
+
+Verification: `dexpatch.py` exit 0, all 53 sites assert + patch, `dexdump -d`
+rc=0 / 725 classes, size 1,013,332 B, differing bytes **440** = 360 + 80
+(this batch; 28 sites borrow = 2 bytes, 25 do not = 1 byte).
+
 ### Still pending
 
-- The other 9 pattern classes (`b/h`, `b/j`, `b/n`, `b/q`, `b/y`, `b/z`, `b/a`,
-  `b/m$c`, `b/s$a`) — same float-halving treatment once their speed/rate
-  literals are identified.
+- The remaining pattern classes (`b/z`, `b/m$c`, `b/s$a`) — these spawn via
+  vector-component helpers (`p.b(FFIFFFII)Z`→`o.a(FFIFFFII)V` sets o's velocity
+  fields directly with no cos/sin) rather than scalar-speed spawners, so each
+  caller computes `vx,vy` inline and needs a per-class trace of the underlying
+  speed/angle before halving.
 - Class `o` integrator: `0.98f` damping (`0x0583CE`, needs `√`), `0.375f`/`0.2f`
   (`o.b:()V`), `0.035f` alpha decay (`o.e:()V`), `o.q += -6`.
 - The 197 int RMW sites: classify frame-counted durations (double) vs cadence

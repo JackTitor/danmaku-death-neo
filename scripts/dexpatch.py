@@ -242,6 +242,75 @@ BD_FLOAT_HALVINGS = [
     (0x040B9C, "h16", 0x4080, "b/d.j   speed = 4.0  (inline)"),
 ]
 
+# --- Pattern classes batch 2 (b/h, b/j, b/n, b/q, b/y) ----------------------
+# Each class's per-difficulty initialiser d:()V writes bullet SPEEDS (fields
+# consumed as the speed arg of the p.a/p.b/p.c/p.d spawners — i.e. the cos/sin
+# multiplier) and sometimes an angular RATE (a field incremented per tick and
+# consumed as an angle).  Both are per-tick rates and are halved; angles,
+# spread bounds, ratios, positions and colour/alpha stay.  Shared registers that
+# feed only rate writes (e.g. b/h v2/v3, b/j v4/v5/v6, b/n v3) are halved once
+# at source.  b/a has no bullet spawners (base class, HUD/effect only).
+BATCH2_FLOAT_HALVINGS = [
+    # b/h — per-tick bullet speeds .x/.y/.A
+    (0x043E18, "c", 0x3FD9, "b/h.d .x=1.7 (shared v2, br1-3)"),
+    (0x043E14, "h16", 0x40A0, "b/h.d .y/.A=5.0 (shared v3, br3)"),
+    (0x043E56, "c", 0x4073, "b/h.d .y=3.8 (br1)"),
+    (0x043E8E, "c", 0x4089, "b/h.d .y=4.3 (br2)"),
+    (0x043EEC, "h16", 0x40E0, "b/h.d .y=7.0 (br4)"),
+    (0x043E68, "h16", 0x4080, "b/h.d .A=4.0 (br1)"),
+    (0x043E9C, "h16", 0x4090, "b/h.d .A=4.5 (br2)"),
+    (0x043EFC, "h16", 0x40D0, "b/h.d .A=6.5 (br4)"),
+    (0x043EE4, "h16", 0x4060, "b/h.d .x=3.5 (br4)"),
+    # b/j — per-tick bullet speeds .B/.E/.G + inline ramp in f:()V
+    (0x045E34, "h16", 0x4040, "b/j.d .B/.E=3.0 (shared v4)"),
+    (0x045E28, "c", 0x4089, "b/j.d .E=4.3 (shared v6, br3-4)"),
+    (0x045E2E, "c", 0x4046, "b/j.d .G=3.1 (shared v5, br3-4)"),
+    (0x045ED6, "c", 0x404C, "b/j.d .B=3.2 (br2)"),
+    (0x045F26, "h16", 0x4060, "b/j.d .B=3.5 (br3)"),
+    (0x045F6A, "h16", 0x4080, "b/j.d .B=4.0 (br4)"),
+    (0x045EF0, "c", 0x406C, "b/j.d .E=3.7 (br2)"),
+    (0x045EB2, "c", 0x4019, "b/j.d .G=2.4 (br1)"),
+    (0x045F00, "c", 0x402C, "b/j.d .G=2.7 (br2)"),
+    (0x0464BC, "h16", 0x4040, "b/j.f inline speed 3.0"),
+    (0x0464D8, "c", 0x4030, "b/j.f inline speed 2.76"),
+    (0x0464F6, "c", 0x4021, "b/j.f inline speed 2.52"),
+    (0x046514, "c", 0x4011, "b/j.f inline speed 2.28"),
+    (0x046532, "c", 0x4002, "b/j.f inline speed 2.04"),
+    (0x046550, "c", 0x3FE6, "b/j.f inline speed 1.8"),
+    (0x04656E, "c", 0x3FC7, "b/j.f inline speed 1.56"),
+    (0x04658C, "c", 0x3FA8, "b/j.f inline speed 1.32"),
+    # b/n — per-tick bullet speed .x + angular rate .z + inline p.d speed
+    (0x04BBDC, "h16", 0x4060, "b/n.d .x/.z=3.5 (shared v3)"),
+    (0x04BC4C, "c", 0x4059, "b/n.d .x=3.4 (br1)"),
+    (0x04BCCC, "h16", 0x4080, "b/n.d .x=4.0 (br3)"),
+    (0x04BD04, "c", 0x4096, "b/n.d .x=4.7 (br4)"),
+    (0x04BD3A, "c", 0x40A6, "b/n.d .x=5.2 (br5)"),
+    (0x04BC56, "h16", 0x3F80, "b/n.d .z=1.0 (angular rate, br1)"),
+    (0x04BCA0, "c", 0x3FB3, "b/n.d .z=1.4 (angular rate, br2)"),
+    (0x04BCD4, "c", 0x4006, "b/n.d .z=2.1 (angular rate, br3)"),
+    (0x04BD0E, "c", 0x4033, "b/n.d .z=2.8 (angular rate, br4)"),
+    (0x04BDEA, "h16", 0x4040, "b/n.f p.d speed=3.0 (inline)"),
+    # b/q — per-tick bullet speed .w + angular rate .r + inline p.a speeds
+    (0x04DB70, "c", 0x3ECC, "b/q.<init> .r=0.4 (angular rate)"),
+    (0x04DB92, "h16", 0x4060, "b/q.<init> .w=3.5 (speed)"),
+    (0x04DECC, "c", 0x4073, "b/q.d .w=3.8 (speed)"),
+    (0x04E11A, "h16", 0x4110, "b/q.f p.a speed=9.0 (inline)"),
+    (0x04E210, "h16", 0x4080, "b/q.g p.a speed=4.0 (inline)"),
+    (0x04E22A, "c", 0x40AC, "b/q.g p.a speed=5.4 (inline)"),
+    # b/y — per-tick bullet speeds .E/.H + angular rates (.D step, .w step, .L step)
+    (0x0562E6, "h16", 0x4080, "b/y.d .E=4.0 (speed, br1)"),
+    (0x056316, "c", 0x4086, "b/y.d .E=4.2 (speed, br2)"),
+    (0x05634A, "h16", 0x4090, "b/y.d .E=4.5 (speed, br3)"),
+    (0x056380, "c", 0x40A9, "b/y.d .E=5.3 (speed, br4)"),
+    (0x0562F8, "c", 0x4059, "b/y.d .H=3.4 (speed, br1)"),
+    (0x05632C, "c", 0x4066, "b/y.d .H=3.6 (speed, br2)"),
+    (0x056360, "c", 0x4076, "b/y.d .H=3.85 (speed, br3)"),
+    (0x056392, "c", 0x4089, "b/y.d .H=4.3 (speed, br4)"),
+    (0x055BEA, "c", 0x3DCC, "b/y.<init> .D=0.1 (per-tick osc step)"),
+    (0x055F40, "c", 0x3F19, "b/y.a .w += 0.6 (angular rate)"),
+    (0x056548, "h16", 0x4158, "b/y.f .L += 13.5 (angular rate)"),
+]
+
 
 # ---------------------------------------------------------------------------
 # Dalvik assembler (only the formats this patch needs)
@@ -716,6 +785,8 @@ def patch(data):
     patch_float_halvings(buf)
     patch_float_halvings(buf, PATTERN_FLOAT_HALVINGS, "pattern-class float rates")
     patch_float_halvings(buf, BD_FLOAT_HALVINGS, "b/d per-tick float rates")
+    patch_float_halvings(buf, BATCH2_FLOAT_HALVINGS,
+                         "pattern-class float rates batch2 (b/h b/j b/n b/q b/y)")
     for i, unit in enumerate(block):
         struct.pack_into("<H", buf, insns_off + (REGION_START + i) * 2, unit)
 
