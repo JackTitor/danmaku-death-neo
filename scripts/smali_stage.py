@@ -326,6 +326,12 @@ EDITS = [
     ("jakiganicsystems/danmakudeath/at", "c", 21, "const-wide/16 v2, 0x5", "const-wide/16 v2, 0xa"),
     ("jakiganicsystems/danmakudeath/at", "e", 9,  "const-wide/16 v2, 0x5", "const-wide/16 v2, 0xa"),
     ("jakiganicsystems/danmakudeath/at", "f", 21, "const-wide/16 v2, 0x5", "const-wide/16 v2, 0xa"),
+    # --- ao (player bullet): velocity magnitude .s = 16.0 px/frame at 60fps.
+    #     ao.b() advances position by .c/.d (= direction * .s) each frame, so at
+    #     120fps bullets travel 2x fast. Halve .s to 8.0 -> same px/s. ---
+    ("jakiganicsystems/danmakudeath/ao", "<clinit>", 0,
+     'const/high16 v0, 0x41800000    # 16.0f',
+     'const/high16 v0, 0x41000000    # 8.0f'),
 ]
 
 
