@@ -703,3 +703,23 @@ decays, double time thresholds) — the same care as `b/j`'s `.H`/`.z` but acros
 far more fields, ideally cross-checked on the emulator/logic.
 
 APK rebuilt with b/n + b/j (see `build/danmaku_death-arm64-120hz.apk`).
+
+
+## Revisit later — "easy fix" applied (ad.k 60fps clock)
+
+Applied a blanket fix: `ad.k` (the global +1/frame animation clock in `ad.b()V`) is
+now ticked at **60/s** at 120Hz via a parity toggle (new static field `ad.par`),
+which fixed, in one shot: the HUD timer, the background quads (`ad.m=ad.k`,
+`ad.l=be.a(n,ad.k)`), the stage-start entry animation, and the `j` effects. The
+old `ad.b(III)` `p3/2` timer hack was removed (with ad.k at 60-rate it would have
+halved the timer).
+
+**Still owed (come back to this):**
+- Full audit of the OTHER per-frame movers that are NOT `ad.k`-driven and may still
+  be 2x at 120Hz: `o` moving objects (background bullets/effects, velocity `.i/.j`
+  per-type branches in `o.a()`), `x` particle velocities (`.f/.g`), and any other
+  per-frame `+=` animations. The `o` velocity is set across ~20 spawn constructors
+  (65 store sites), so it was deliberately not bulk-halved yet.
+- Observed still differing in the A/B video at t=10s: the radial blue light-ray /
+  orb-ring **rotation phase** (right extends higher) — likely another un-halved
+  per-frame animation or a genuine rescale gap; needs identifying and halving.
