@@ -437,6 +437,16 @@ def smali_methods(text):
     # (indices are into the full lines list)
 
 
+# --- GOD MODE (debug builds only, enabled via --god): neutralize the player hit
+#     test so the ship can never die. ad.n()Z returns 1 on any bullet/beam
+#     collision with the player hitbox; forcing its initial v0 to 0 makes every
+#     return path yield 0 (no hit) -> the DYING/GAMEOVER sequence in ad.b() never
+#     starts. Intended for unattended runs / screenshot diffing, not release.
+GOD_EDITS = [
+    ("jakiganicsystems/danmakudeath/ad", "n", 0, "const/4 v0, 0x1", "const/4 v0, 0x0"),
+]
+
+
 def apply_edits(smali_dir):
     total = 0
     # Process per (class, method) in DESCENDING instruction-index order: a
@@ -476,7 +486,15 @@ def main():
     ap.add_argument("out_dex")
     ap.add_argument("--smali-cp", help="full Java classpath for baksmali/smali")
     ap.add_argument("--keep", action="store_true", help="keep the disassembled smali dir")
+    ap.add_argument("--god", action="store_true",
+                    help="debug build: disable player death (invincible)")
     args = ap.parse_args()
+
+    if args.god:
+        global EDITS
+        EDITS = EDITS + GOD_EDITS
+        print("[smali] GOD MODE: player death disabled (%d extra edit, %d total)"
+              % (len(GOD_EDITS), len(EDITS)))
 
     cp = find_classpath(args.smali_cp)
     work = Path(tempfile.mkdtemp(prefix="smali_stage_"))

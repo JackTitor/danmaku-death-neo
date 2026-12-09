@@ -2,7 +2,7 @@
 """Danmaku Death Neo — repack the original APK with the rebuilt arm64 library.
 
 usage:
-    python build.py [ORIGINAL_APK] [--ndk DIR] [--build-tools DIR] [--keystore PATH] [--hz {60,120}] [--abi {arm64-v8a,x86_64}] [--stats]
+    python build.py [ORIGINAL_APK] [--ndk DIR] [--build-tools DIR] [--keystore PATH] [--hz {60,120}] [--abi {arm64-v8a,x86_64}] [--stats] [--god]
 
 ORIGINAL_APK is the original, unmodified danmaku_death.apk; it defaults to
 danmaku_death.apk at the repository root.
@@ -305,7 +305,12 @@ def main():
     ap.add_argument("--stats", action="store_true",
                     help="build the native lib with -DDD_STATS -llog "
                          "(ticks/s + presents/s measurement build)")
+    ap.add_argument("--god", action="store_true",
+                    help="debug build (requires --hz 120): disable player death "
+                         "(invincible) so a stage can run unattended")
     args = ap.parse_args()
+    if args.god and args.hz != "120":
+        die("--god requires --hz 120 (the invincibility patch rides the smali stage)")
 
     ORIGINAL_APK = Path(args.apk).resolve()
     if not ORIGINAL_APK.is_file():
@@ -328,6 +333,7 @@ def main():
     abi_label = {"arm64-v8a": "arm64", "x86_64": "x86_64"}[args.abi]
     suffix = ("-" + abi_label
               + ("-stats" if args.stats else "")
+              + ("-god" if args.god else "")
               + ("-120hz" if args.hz == "120" else ""))
     dex = None
     if args.hz == "120":
@@ -337,7 +343,10 @@ def main():
         run([sys.executable, ROOT / "scripts" / "dexpatch.py",
              EXTRACTED / "classes.dex", raw])
         print("[3c/6] widening literals via smali (size-changing gates)")
-        run([sys.executable, ROOT / "scripts" / "smali_stage.py", raw, dex])
+        stage_cmd = [sys.executable, ROOT / "scripts" / "smali_stage.py", raw, dex]
+        if args.god:
+            stage_cmd.append("--god")
+        run(stage_cmd)
     keystore = resolve_keystore(args.keystore)
     make_keystore(keystore)
     signed = package(so, apksigner, zipalign, keystore,
