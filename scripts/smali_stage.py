@@ -41,19 +41,42 @@ IS_WIN = sys.platform == "win32"
 #   These are the lit8-overflow EQUALITY cadence gates (2N > 127): doubling the
 #   modulus is the exact real-time-preserving transform, but it needs lit16.
 # ---------------------------------------------------------------------------
+# Edit table — addressed by (class, method-name, instruction-index within the
+# method, expected stripped line, replacement stripped line).  The index is
+# stable because dexpatch.py never adds/removes instructions, and the expected-
+# line assertion aborts on any drift rather than corrupting.
 EDITS = [
-    # b/f.h()V : .t % 90 == 0  ->  % 180   (90->180, lit8 -> lit16)
-    ("jakiganicsystems/danmakudeath/b/f", "h",
-     r"^(\s*)rem-int/lit8 (v\d+), (v\d+), 0x5a$",
-     r"\1rem-int/lit16 \2, \3, 0xb4", 1),
-    # b/h.f()V : .C % 80 == 10 and == 50  ->  % 160 (x2)
-    ("jakiganicsystems/danmakudeath/b/h", "f",
-     r"^(\s*)rem-int/lit8 (v\d+), (v\d+), 0x50$",
-     r"\1rem-int/lit16 \2, \3, 0xa0", 2),
-    # b/o.f()V : .s % 80 == 0  ->  % 160
-    ("jakiganicsystems/danmakudeath/b/o", "f",
-     r"^(\s*)rem-int/lit8 (v\d+), (v\d+), 0x50$",
-     r"\1rem-int/lit16 \2, \3, 0xa0", 1),
+    # --- 4 lit8-overflow EQUALITY gates (lit8 -> lit16) ---
+    ("jakiganicsystems/danmakudeath/b/f", "h", 40,
+     "rem-int/lit8 v0, v0, 0x5a", "rem-int/lit16 v0, v0, 0xb4"),   # .t %90 -> %180
+    ("jakiganicsystems/danmakudeath/b/h", "f", 345,
+     "rem-int/lit8 v0, v0, 0x50", "rem-int/lit16 v0, v0, 0xa0"),   # .C %80==10 -> %160
+    ("jakiganicsystems/danmakudeath/b/h", "f", 368,
+     "rem-int/lit8 v0, v0, 0x50", "rem-int/lit16 v0, v0, 0xa0"),   # .C %80==50 -> %160
+    ("jakiganicsystems/danmakudeath/b/o", "f", 34,
+     "rem-int/lit8 v0, v0, 0x50", "rem-int/lit16 v0, v0, 0xa0"),   # .s %80 -> %160
+    # --- b/af: phase window + angular divisor .Q + spawn period .R ---
+    #   window (.T % 500 < 220) -> (% 1000 < 440)
+    ("jakiganicsystems/danmakudeath/b/af", "z", 9,
+     "rem-int/lit16 v0, v0, 0x1f4", "rem-int/lit16 v0, v0, 0x3e8"),
+    ("jakiganicsystems/danmakudeath/b/af", "z", 10,
+     "const/16 v1, 0xdc", "const/16 v1, 0x1b8"),
+    #   v2 = 8 -> 16 : doubles b2.Q and b3.R/b4.R together (both .Q the angular
+    #   divisor and .R the spawn period must double, and v2 feeds exactly these)
+    ("jakiganicsystems/danmakudeath/b/af", "d", 0,
+     "const/16 v2, 0x8", "const/16 v2, 0x10"),
+    #   b1.Q 7 -> 14  (const/4 widened to const/16)
+    ("jakiganicsystems/danmakudeath/b/af", "d", 25,
+     "const/4 v0, 0x7", "const/16 v0, 0xe"),
+    #   b1.R 11 -> 22 ; b2.R 10 -> 20 ; b3.Q 12 -> 24 ; b4.Q 14 -> 28
+    ("jakiganicsystems/danmakudeath/b/af", "d", 27,
+     "const/16 v0, 0xb", "const/16 v0, 0x16"),
+    ("jakiganicsystems/danmakudeath/b/af", "d", 43,
+     "const/16 v0, 0xa", "const/16 v0, 0x14"),
+    ("jakiganicsystems/danmakudeath/b/af", "d", 52,
+     "const/16 v0, 0xc", "const/16 v0, 0x18"),
+    ("jakiganicsystems/danmakudeath/b/af", "d", 62,
+     "const/16 v0, 0xe", "const/16 v0, 0x1c"),
 ]
 
 
@@ -159,30 +182,27 @@ def smali_methods(text):
 
 def apply_edits(smali_dir):
     total = 0
-    for cls, meth, old_re, new_re, expected in EDITS:
+    for cls, meth, idx, expect, new in EDITS:
         path = Path(smali_dir) / (cls + ".smali")
         if not path.is_file():
             sys.exit("error: %s not found" % path)
         text = path.read_text(encoding="utf-8")
         lines = text.split("\n")
-        old = re.compile(old_re)
-        hits = []  # (line_index, m)
-        for (s, e, name, ins) in smali_methods(text):
+        hits = []
+        for (_s, _e, name, ins) in smali_methods(text):
             if name != meth:
                 continue
-            for li in ins:
-                m = old.match(lines[li].strip())
-                if m:
-                    hits.append((li, m))
-        if len(hits) != expected:
-            sys.exit("error: %s.%s: expected %d match(es) of /%s/, found %d"
-                     % (cls, meth, expected, old_re, len(hits)))
-        for li, m in hits:
-            indent = re.match(r"^(\s*)", lines[li]).group(1)
-            lines[li] = indent + old.sub(new_re, lines[li].strip())
-            total += 1
-            print("  edit %s.%s: %r" % (cls, meth, lines[li].strip()))
+            if idx < len(ins) and lines[ins[idx]].strip() == expect:
+                hits.append(ins[idx])
+        if len(hits) != 1:
+            sys.exit("error: %s.%s[%d]: expected 1 instruction %r, found %d"
+                     % (cls, meth, idx, expect, len(hits)))
+        li = hits[0]
+        indent = re.match(r"^(\s*)", lines[li]).group(1)
+        lines[li] = indent + new
         path.write_text("\n".join(lines), encoding="utf-8")
+        total += 1
+        print("  edit %s.%s[%d]: %r" % (cls, meth, idx, new))
     return total
 
 

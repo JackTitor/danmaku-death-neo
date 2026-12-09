@@ -525,7 +525,26 @@ smali 3.0.9 (assembler, Google Maven) + jcommander 1.72 + antlr 3.5.2 + guava
 only non-Maven piece) into `build/tools/` (gitignored). `build.py --hz 120` now
 runs `dexpatch.py` then `smali_stage.py`.
 
-**Remaining (7):** 3 phase windows (`b/af`, `b/w`, `firstaniv`) + 4
+##### b/af — window + angular divisor `.Q` + spawn period `.R`
+
+`.Q` (`angle += 360.0/.Q` per tick; `v8 = 360.0`) and `.R` (`.T % .R == 0`)
+both double, and register `v2 = 8` feeds `.Q` in branch 2 and `.R` in branches
+3–4 — so doubling `v2` doubles all three correctly, no register split needed.
+
+| site | before -> after |
+|---|---|
+| window `.T % 500 < 220` | `% 1000 < 440` |
+| `v2` (b2.Q, b3.R, b4.R) | 8 -> 16 |
+| b1.Q | 7 -> 14 (`const/4` -> `const/16`) |
+| b1.R / b2.R | 11 -> 22 / 10 -> 20 |
+| b3.Q / b4.Q | 12 -> 24 / 14 -> 28 |
+
+The one `const/4`->`const/16` widening shifts later code by a unit; the assembler
+renumbers switch labels/data (benign) and inserts one alignment `nop`. Verified:
+`dexdump` rc=0 / 725 classes; semantic diff vs the byte-patched dex is exactly
+these value edits plus that label renumbering.
+
+**Remaining (6):** 2 phase windows (`b/w`, `firstaniv`) + 4
 dynamic-threshold gates (`b/i$a`, `b/q`, `b/q$a`, `b/z`). These are *not*
 mechanical doubling — they need register/field surgery now possible in smali but
 not yet written: `b/af`/`b/w` share register `v2` across angular-divisor `.Q` and
