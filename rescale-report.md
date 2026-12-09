@@ -592,14 +592,41 @@ through scratch `v0`. Because b/i overloads `d()` (getter vs setter),
 `(`. Verified each: dexdump rc=0 / 725 classes, diffs are only the intended
 value/scratch edits.
 
-**Remaining (1):** `firstaniv`.
+##### firstaniv — structurally blocklisted (dual clock)
 
-`firstaniv/a` (b/a subclass, `.z` per-tick) is a *counter-meets-target pulse*: the
-two complementary windows `%120<60` and `(z+60)%120<60` only evaluate on ticks
-where `.z == .C`, and `.C` itself advances by `(int)easing(.z, 11.75)` each such
-catch via a custom `firstaniv/a.b(FF)F`. Doubling the window moduli/offsets
-without halving that `.C` advance rate would desync the pulse, and the easing
-`b(FF)F` can't be resolved statically — so this one is left rather than guessed.
+`firstaniv/a` (b/a subclass, `.z` per-tick) is a *counter-meets-target pulse*:
+the complementary windows `%120<60` and `(z+60)%120<60` only evaluate on ticks
+where `.z == .C`, and `.C` advances by `(int)easing(.z, 11.75)` per catch, where
+`easing = firstaniv/a.b(FF)F = r.a(x,y,0,100,(int)H)` — an unlerp→lerp
+`lerp(x,y, clamp(H/100,0,1))` driven by a **per-frame global clock**
+`firstaniv/c.H` (`+= 0.16`/frame, capped 100). So `.C` advances `22.75 -> 11.75`
+as `H:0->100`, `.C` starts at 1. Exact real-time preservation needs `.z` to tick
+at *half* rate (a structural change, not a value edit); the increment (`.C`) and
+the window phases are coupled to two different clocks. Left as-is; runs ~2× fast.
+
+### Field-modulus gates (`rem-int/2addr`, `counter % field`) — deeper dive
+
+The previously-"pending" field-modulus bucket is **~35 gates across 10 b/a
+subclasses**. Each class has several gates on one per-tick counter, so all of a
+class's divisor fields must double together, and each divisor needs a
+multi-role check. Landed so far: **b/ae** (`.D % .H`==0, `.D % .Q`==Q-40,
+`.D % .Q`==Q-1; `.H` 70/120/70/47/37 and `.Q` 60/100/95/85/74 doubled, the fixed
+`-40` phase → `-80`, the `-1` auto-scales). Remaining classes, each needing the
+same per-class treatment and with their own wrinkle:
+
+- `b/e` `.o % .p` (×4) — `.p` partly `iput`-shared with `.u` (needs scratch).
+- `b/g` `.q % .w`(==0), `.q % .y`(==10), `==20` — clean consts, multiple phases.
+- `b/j` `.w % .y/.F/.D/.D/.I` (5 gates) — one gate does `div-int 2` on `.D`.
+- `b/m` `.w % .x`(==0), `.w % .y`(==0 ×2) — clean consts.
+- `b/n` `.t % .u`(==0), `.t % .v`(==0), `==43`, `==86` — one `.u` store non-const.
+- `b/p` `.q % .I`(×2), `.q % .z` — one `.I` store is `iput-wide .H` (shared).
+- `b/u` `.u % .z`(==0, `.z`=37 clean) + `.u % (int)(10.0/.O)` (computed divisor
+  → double the `10.0` const).
+- `b/v` `.I % .z/.T/.ac` (==0 ×3) — clean consts.
+- `b/c` `.I % .H`, `.I % .Q` (==0) — clean consts.
+
+All confirmed equality or simple-phase gates on per-tick counters; tractable
+class-by-class but a substantial batch (not bulk-appliable safely).
 
 ### Still pending
 

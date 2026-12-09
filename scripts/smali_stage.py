@@ -158,6 +158,20 @@ EDITS = [
      "const/16 v0, 0x19", "const/16 v0, 0x32"),
     ("jakiganicsystems/danmakudeath/b/i", "d()V", 74,
      "const/16 v0, 0x28", "const/16 v0, 0x50"),
+    # --- b/ae: .D%dH==0, .D%dQ==Q-40, .D%dQ==Q-1 (all equality; divisor fields
+    #     single-role, const-set). Double .H 70/120/70/47/37 and .Q
+    #     60/100/95/85/74; the Q-40 phase becomes -80 (Q-1 auto-scales). ---
+    ("jakiganicsystems/danmakudeath/b/ae", "<init>()V", 30, "const/16 v0, 0x46", "const/16 v0, 0x8c"),
+    ("jakiganicsystems/danmakudeath/b/ae", "<init>()V", 42, "const/16 v0, 0x3c", "const/16 v0, 0x78"),
+    ("jakiganicsystems/danmakudeath/b/ae", "d()V", 92, "const/16 v0, 0x78", "const/16 v0, 0xf0"),
+    ("jakiganicsystems/danmakudeath/b/ae", "d()V", 118, "const/16 v0, 0x46", "const/16 v0, 0x8c"),
+    ("jakiganicsystems/danmakudeath/b/ae", "d()V", 127, "const/16 v0, 0x2f", "const/16 v0, 0x5e"),
+    ("jakiganicsystems/danmakudeath/b/ae", "d()V", 135, "const/16 v0, 0x25", "const/16 v0, 0x4a"),
+    ("jakiganicsystems/danmakudeath/b/ae", "d()V", 152, "const/16 v0, 0x64", "const/16 v0, 0xc8"),
+    ("jakiganicsystems/danmakudeath/b/ae", "d()V", 164, "const/16 v0, 0x5f", "const/16 v0, 0xbe"),
+    ("jakiganicsystems/danmakudeath/b/ae", "d()V", 176, "const/16 v0, 0x55", "const/16 v0, 0xaa"),
+    ("jakiganicsystems/danmakudeath/b/ae", "d()V", 187, "const/16 v0, 0x4a", "const/16 v0, 0x94"),
+    ("jakiganicsystems/danmakudeath/b/ae", "g()V", 97, "add-int/lit8 v1, v1, -0x28", "add-int/lit8 v1, v1, -0x50"),
 ]
 
 
