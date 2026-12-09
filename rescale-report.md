@@ -609,21 +609,29 @@ the window phases are coupled to two different clocks. Left as-is; runs ~2× fas
 The previously-"pending" field-modulus bucket is **~35 gates across 10 b/a
 subclasses**. Each class has several gates on one per-tick counter, so all of a
 class's divisor fields must double together, and each divisor needs a
-multi-role check. Landed so far: **b/ae** (`.D % .H`==0, `.D % .Q`==Q-40,
-`.D % .Q`==Q-1; `.H` 70/120/70/47/37 and `.Q` 60/100/95/85/74 doubled, the fixed
-`-40` phase → `-80`, the `-1` auto-scales). Remaining classes, each needing the
-same per-class treatment and with their own wrinkle:
+multi-role check.
 
-- `b/e` `.o % .p` (×4) — `.p` partly `iput`-shared with `.u` (needs scratch).
-- `b/g` `.q % .w`(==0), `.q % .y`(==10), `==20` — clean consts, multiple phases.
-- `b/j` `.w % .y/.F/.D/.D/.I` (5 gates) — one gate does `div-int 2` on `.D`.
-- `b/m` `.w % .x`(==0), `.w % .y`(==0 ×2) — clean consts.
-- `b/n` `.t % .u`(==0), `.t % .v`(==0), `==43`, `==86` — one `.u` store non-const.
-- `b/p` `.q % .I`(×2), `.q % .z` — one `.I` store is `iput-wide .H` (shared).
-- `b/u` `.u % .z`(==0, `.z`=37 clean) + `.u % (int)(10.0/.O)` (computed divisor
-  → double the `10.0` const).
-- `b/v` `.I % .z/.T/.ac` (==0 ×3) — clean consts.
-- `b/c` `.I % .H`, `.I % .Q` (==0) — clean consts.
+Landed (c-per-difficulty divisors doubled; all equality or simple-phase gates on
+per-tick counters; dexdump rc=0/725 each):
+
+- **b/ae** — `.D%.H`==0, `.D%.Q`==Q-40, `.D%.Q`==Q-1. `.H` 70/120/70/47/37 and
+  `.Q` 60/100/95/85/74 doubled; fixed `-40` phase → `-80` (Q-1 auto-scales).
+- **b/c** — `.I%.H`==0, `.I%.Q`==0. `.H` 15/17/12/6/5, `.Q` 25/33/25/22/20.
+- **b/m** — `.w%.x`==0, `.w%.y`==0. `.x` 6/8/7/6/5, `.y` 14/19/17/14/9.
+- **b/g** — `.q%.w`==0, `.q%.y`==10/==20. `.w` 12/23/18/14/11, `.y`
+  60/70/65/60/55; phase consts 10/20 → 20/40.
+
+Deferred (each needs per-site work that static doubling can't do safely):
+
+- **b/v** — `.z` clean but `.T`/`.ac` stored from shared `v6` reused across
+  `<init>/d/f/g` feeding possibly non-period fields; doubling only `.z` would
+  misalign the three `.I%` gates → left whole.
+- **b/e** — `.p` partly `iput`-shared with `.u` (needs scratch).
+- **b/j** — one gate does `div-int 2` on `.D`; `.y/.F/.D/.I` multi-divisor.
+- **b/n** — `.u` has a non-const (if-lt) store.
+- **b/p** — `.I` has an `iput-wide .H` (shared float) store.
+- **b/u** — second gate divisor is computed `(int)(10.0/.O)` (would double the
+  `10.0` const, but `.O` multi-role unverified).
 
 All confirmed equality or simple-phase gates on per-tick counters; tractable
 class-by-class but a substantial batch (not bulk-appliable safely).
