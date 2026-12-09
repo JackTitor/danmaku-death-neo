@@ -330,6 +330,7 @@ BATCH3_FLOAT_HALVINGS = [
     (0x05747C, "c", 0x3F93, "b/z.d .M=1.15 (br4)"),
     (0x057496, "c", 0x3FE6, "b/z.d .P=1.8 (sweep rate, br4)"),
     (0x05711A, "h16", 0x40E0, "b/z ring p.a speed=7.0 (inline)"),
+    (0x057C36, "h16", 0x4248, "b/z.g ramp base +50 -> +25 (halve)"),
     # b/m (parent of b/m$c) — .C/.F speeds via c()/f() getters
     (0x04AC1C, "c", 0x4006, "b/m.d .C=2.1 (speed→.C getter)"),
     (0x04AC98, "c", 0x402C, "b/m.d .C=2.7"),
@@ -350,6 +351,12 @@ BATCH3_FLOAT_HALVINGS = [
     (0x04FF44, "c", 0x3CF5, "b/s$a .f += 0.03 (alpha rate)"),
     (0x04FF84, "h16", 0x40A0, "b/s$a .j += 5.0 (rate)"),
 ]
+
+# b/z.g burst ramp base = (sqrt(328000)+50)/.W.  To halve it, the sqrt argument
+# drops 328000 -> 82000 (sqrt/2) and the +50 -> +25 (halving site above), so
+# (sqrt(82000)+25) == (sqrt(328000)+50)/2 exactly.  328000 is used only here.
+BZ_RAMP_SQRT = (0x057C28, 0x48A02800, 0x47A02800,
+                "b/z.g sqrt(328000)->sqrt(82000) (half of ramp base)")
 
 
 # --- Class o: bullet integrator per-tick decays ----------------------------
@@ -893,6 +900,7 @@ def patch(data):
     patch_class_o(buf)
     patch_float_halvings(buf, BATCH3_FLOAT_HALVINGS,
                          "pattern-class float rates batch3 (b/z b/m b/s$a)")
+    patch_const32_float(buf, *BZ_RAMP_SQRT)
     for i, unit in enumerate(block):
         struct.pack_into("<H", buf, insns_off + (REGION_START + i) * 2, unit)
 

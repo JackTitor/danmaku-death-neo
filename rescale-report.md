@@ -391,19 +391,22 @@ each call site computes it inline from a per-difficulty factor.
 
 | class | sites | what is halved |
 |---|---|---|
-| `b/z` | 11 | speeds `.I`/`.J`/`.M` (written per difficulty; `.J`→`3.5·.J` base for 8 spawns, `.I`→`.I·(1.9+0.6i)`, `.M` is `v11` in `b/z.a(FFFF)V`), `.P` aim-sweep rate (`<init>` 1.1 + `d` 1.8), ring `p.a` speed 7.0 |
+| `b/z` | 12 | speeds `.I`/`.J`/`.M` (written per difficulty; `.J`→`3.5·.J` base for 8 spawns, `.I`→`.I·(1.9+0.6i)`, `.M` is `v11` in `b/z.a(FFFF)V`), `.P` aim-sweep rate (`<init>` 1.1 + `d` 1.8), ring `p.a` speed 7.0, and the `g()` burst ramp base `(√328000+50)` → halved |
 | `b/m$c` (via `b/m`) | 8 | `b/m$c` reads speeds through `b/m.c()`/`b/m.f()` getters = `b/m.C`/`b/m.F` (read *only* by those getters); halved per difficulty (`.C` 2.1/2.7/3.3/3.5, `.F` 3.0/3.6/4.2/4.4) |
 | `b/s$a` | 9 | per-difficulty speed scale `v11` (0.5/0.75/1.0/1.2, ×jitter base), inline `p.b` speeds 0.7/2.0/4.0, and per-tick `.f += 0.03` (alpha) / `.j += 5.0` rates |
 
-**Deferred in `b/z`:** one `p.a(FFDFIIDFF)Z` spawn (`0x057CD4`) whose speed is
-`arg3 = v11·v13/.U` — a per-bullet quotient with no single halvable literal;
-it is left as-is and noted here rather than approximated.
+`b/z.g()` **burst ramp.** The `p.a(FFDFIIDFF)Z` spawn (`0x057CD4`) computes its
+per-bullet speed as `i · (√328000 + 50) / (.W · .U)` (a linear fan, `i` =
+0…`.U`−1). The base `(√328000+50)` is halved exactly by dropping the sqrt
+argument `328000→82000` (one `const`, `0x057C28`, `÷4`) and the `+50→+25` offset
+(`0x057C36`): `√82000+25 == (√328000+50)/2`, so every bullet in the fan keeps
+its real-time speed at 120 Hz. Both constants are single-use.
 
-Verification: `dexpatch.py` exit 0, all 28 sites assert + patch, `dexdump -d`
-rc=0 / 725 classes, size 1,013,332 B, differing bytes **509** = 468 + 41.
+Verification: `dexpatch.py` exit 0, all 29 halving sites + the sqrt const edit
+assert + patch, `dexdump -d` rc=0 / 725 classes, size 1,013,332 B, differing
+bytes **512** = 468 + 44.
 
 ### Still pending
 
-- One `b/z` `p.a(FFDFIIDFF)Z` spawn (`0x057CD4`, speed `v11·v13/.U`).
 - The 197 int RMW sites: classify frame-counted durations (double) vs cadence
   counters (leave).
