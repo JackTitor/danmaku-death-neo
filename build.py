@@ -314,6 +314,11 @@ def main():
     ap.add_argument("--fixed60", action="store_true",
                     help="diff baseline (use with --hz 60): decoupled fixed-timestep "
                          "60 ticks/s (driver only, no rescale) for wall-clock diffing")
+    ap.add_argument("--no-smali-rescale", action="store_true",
+                    help="BISECT: hz120 with dexpatch rescale but skip smali_stage "
+                         "rescale EDITS (keeps --god/--rng-fixed)")
+    ap.add_argument("--skip-smali-classes", default="",
+                    help="BISECT: comma-sep class suffixes to drop from smali EDITS")
     args = ap.parse_args()
 
     ORIGINAL_APK = Path(args.apk).resolve()
@@ -352,7 +357,10 @@ def main():
         run([sys.executable, ROOT / "scripts" / "dexpatch.py",
              EXTRACTED / "classes.dex", raw])
         print("[3c/6] widening literals via smali (size-changing gates)")
-        run([sys.executable, ROOT / "scripts" / "smali_stage.py", raw, dex] + extra_flags)
+        run([sys.executable, ROOT / "scripts" / "smali_stage.py", raw, dex]
+            + (["--no-rescale"] if args.no_smali_rescale else [])
+            + (["--skip-class", args.skip_smali_classes] if args.skip_smali_classes else [])
+            + extra_flags)
     elif args.fixed60:
         # deterministic 60 Hz baseline: install the fixed-timestep driver at
         # v.e=60 but keep all original game values (no rescale) so it runs at a
