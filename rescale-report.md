@@ -457,6 +457,41 @@ the 77 new gates), sha1 + adler32 valid, `dexdump -d` rc=0 / 725 classes.
 > mis-resolves classes whose leaf name collides (top-level `m` vs `b/m`, nested
 > `b/*$*`). Re-running with full relative-path resolution found all 92.
 
+### Window / dynamic / overflow gates — deep-dive (why the last 11 stay)
+
+I traced each of the 11 to its per-difficulty initialisers to see if the window
+*and* its inner field period could be doubled together. They cannot be, under
+size-preservation — three independent structural blockers:
+
+1. **Narrow-literal overflow.** Parameters are stored with `const/4` (opcode
+   `0x12`, range −8…7) or `rem-int/lit8` (`0xdc`, range −128…127); doubling
+   them (7→14, 80→160, 90→180, 120→240) overflows the encoding and needs a
+   width-changing rewrite to `const/16`/`rem-int/lit16`, which shifts every
+   following offset.
+2. **A shared register couples two parameters.** In `b/af.d`, `v2 = 8`
+   (`0x03BBE0`, `const/16`) feeds `.Q` in branch 2 **and** `.R` in branches
+   3–4. `.Q` is an *angular divisor* (`v5 += 360.0/.Q` per tick; `v8=360.0` at
+   `0x03B974`) and `.R` the *spawn period* (`.T % .R == 0`). Both must double,
+   but they share `v2`, so doubling it corrupts whichever field it wasn't meant
+   for.
+3. **Per-branch partial edits are inconsistent.** Each difficulty branch sets
+   its own value; because one branch hits a narrow literal, you can't double the
+   others without leaving it 2× fast — non-uniform, worse than leaving intact.
+
+`b/af` must-double-together table (representative):
+
+| field | b1 | b2 | b3 | b4 | role |
+|---|---|---|---|---|---|
+| `.Q` (angular divisor) | `const/4 7` | `v2=8` | 12 | 14 | `angle += 360.0/.Q` per tick |
+| `.R` (spawn period) | 11 | 10 | `v2=8` | `v2=8` | spawn when `.T % .R == 0` |
+| window | `%500 < 220` (all branches) | | | | active-phase gate |
+
+Identical pattern blocks `b/w` (`.C % .A/.B/.F`; `.B` branch is `const/4 7`) and
+`firstaniv/a` (`rem-int/lit8 %120`, ×2). **Doing these requires dropping
+size-preservation** — widen the literals and re-lay-out dex offsets (a separate,
+larger effort). Left unchanged: these 3 boss patterns' phase/rotation runs ~2×
+fast at 120 Hz.
+
 ### Still pending
 
 - **11 `rem` gates above** — 3 phase windows, 4 dynamic-threshold, 4 lit8-overflow.
