@@ -131,6 +131,37 @@ def detect_onset(fg, clip, tmp):
     return None
 
 
+def find_numpy_python(override):
+    """Return a python executable that can import numpy (for timer_sync)."""
+    for c in (override, os.environ.get("SYNC_PYTHON"),
+              r"C:/Users/Jack/AppData/Local/Python/bin/python.exe",
+              "python3", "python"):
+        if not c:
+            continue
+        try:
+            if subprocess.run([c, "-c", "import numpy"],
+                              capture_output=True).returncode == 0:
+                return c
+        except OSError:
+            pass
+    return None
+
+
+def timer_shift(py, a, b, outdir):
+    """Green timer-digit cross-correlation -> trim_B = trim_A + shift."""
+    import re
+    if not py:
+        return None
+    script = Path(__file__).resolve().parent / "timer_sync.py"
+    try:
+        r = subprocess.run([py, str(script), str(a), str(b)],
+                           capture_output=True, text=True, cwd=str(outdir))
+    except OSError:
+        return None
+    m = re.search(r"SHIFT_SEC=(-?[\d.]+)", r.stdout)
+    return float(m.group(1)) if m else None
+
+
 def compose(fg, left, right, out, ltitle, rtitle, font, trim_l, trim_r, seconds=20):
     out = Path(out)
     # copy the font beside the output and reference it by bare name (a Windows
@@ -172,6 +203,8 @@ def main():
     ap.add_argument("--pad-before", type=float, default=3.0,
                     help="seconds of stage intro to include before combat start")
     ap.add_argument("--adb")
+    ap.add_argument("--sync-python",
+                    help="python with numpy for timer-digit sync (auto-detected)")
     ap.add_argument("--font", default="arial.ttf")
     ap.add_argument("--compose-only", action="store_true",
                     help="reuse existing rec_60.mp4/rec_120.mp4 (skip recording)")
@@ -196,10 +229,18 @@ def main():
     # auto-sync: trim each clip at its own combat-start (timer first tick)
     o60 = detect_onset(ff, l, outdir / "_onset_60.txt")
     o120 = detect_onset(ff, r, outdir / "_onset_120.txt")
-    print("[sync] onset60=%s onset120=%s  offset=%s" % (
-        o60, o120, None if None in (o60, o120) else round(o60 - o120, 3)))
     trim_l = max(0.0, (o60 if o60 is not None else 5.0) - args.pad_before)
-    trim_r = max(0.0, (o120 if o120 is not None else 5.0) - args.pad_before)
+    # exact sync: green timer-digit cross-correlation -> trim_r = trim_l + shift
+    py = find_numpy_python(args.sync_python)
+    sh = timer_shift(py, l, r, outdir)
+    if sh is not None:
+        trim_r = max(0.0, trim_l + sh)
+        print("[sync] onsets %s/%s  timer_shift=%+.3fs -> trims %.3f/%.3f"
+              % (o60, o120, sh, trim_l, trim_r))
+    else:
+        trim_r = max(0.0, (o120 if o120 is not None else 5.0) - args.pad_before)
+        print("[sync] timer_sync unavailable (no numpy python); onset trims %.3f/%.3f"
+              % (trim_l, trim_r))
     compose(ff, l, r, outdir / "compare_60_vs_120.mp4",
             "60Hz (reference)", "120Hz WIP", args.font,
             trim_l, trim_r, seconds=args.seconds)
