@@ -1,0 +1,219 @@
+#!/usr/bin/env python3
+"""smali_stage.py — apply small, size-changing edits to a dex via smali.
+
+The byte-level patcher (dexpatch.py) is limited to size-preserving rewrites.
+Some rescales need to widen a literal (rem-int/lit8 -> lit16, const/4 ->
+const/16) or otherwise change instruction width, which shifts every downstream
+offset.  This stage handles exactly those: it disassembles the (already
+byte-patched) dex with baksmali, applies a small table of text edits to the
+smali, and reassembles with smali — the assembler recomputes all offsets, so the
+dex is valid at any size.
+
+Edits are addressed by (class, method-name, old-line, new-line, expected count);
+the old line is a regex matched against a whole instruction line so a mismatch
+aborts rather than corrupting.
+
+usage:
+    python scripts/smali_stage.py IN.dex OUT.dex [--smali-cp CP]
+
+Requires (Java on PATH / JAVA_HOME):
+  * baksmali + smali 3.0.9 (dexlib2, util), guava, jcommander 1.72,
+    antlr-runtime 3.5.2.  Resolved from --smali-cp, $SMALI_CP, or jars found in
+    build/tools plus an Android Studio install.
+"""
+import argparse
+import glob
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+IS_WIN = sys.platform == "win32"
+
+# ---------------------------------------------------------------------------
+# Edit table: (class, method_name, old_regex, new_replacement, expected_count)
+#   old_regex matches one whole (stripped) instruction line; \1 = indent,
+#   \2,\3 = the register operands, so the rewrite keeps them.
+#   These are the lit8-overflow EQUALITY cadence gates (2N > 127): doubling the
+#   modulus is the exact real-time-preserving transform, but it needs lit16.
+# ---------------------------------------------------------------------------
+EDITS = [
+    # b/f.h()V : .t % 90 == 0  ->  % 180   (90->180, lit8 -> lit16)
+    ("jakiganicsystems/danmakudeath/b/f", "h",
+     r"^(\s*)rem-int/lit8 (v\d+), (v\d+), 0x5a$",
+     r"\1rem-int/lit16 \2, \3, 0xb4", 1),
+    # b/h.f()V : .C % 80 == 10 and == 50  ->  % 160 (x2)
+    ("jakiganicsystems/danmakudeath/b/h", "f",
+     r"^(\s*)rem-int/lit8 (v\d+), (v\d+), 0x50$",
+     r"\1rem-int/lit16 \2, \3, 0xa0", 2),
+    # b/o.f()V : .s % 80 == 0  ->  % 160
+    ("jakiganicsystems/danmakudeath/b/o", "f",
+     r"^(\s*)rem-int/lit8 (v\d+), (v\d+), 0x50$",
+     r"\1rem-int/lit16 \2, \3, 0xa0", 1),
+]
+
+
+# ------------------------------------------------------------------------ jars
+def _win(p):
+    """Native Windows path for a Java -cp argument (MSYS /c/... is not translated)."""
+    if not IS_WIN:
+        return str(p)
+    p = str(p)
+    m = re.match(r"^/([a-zA-Z])/(.*)$", p)
+    if m:  # /c/Data/... -> C:/Data/...
+        return m.group(1).upper() + ":/" + m.group(2)
+    return p
+
+
+def find_classpath(override):
+    if override:
+        return override
+    if os.environ.get("SMALI_CP"):
+        return os.environ["SMALI_CP"]
+
+    tools = ROOT / "build" / "tools"
+    picks = []
+
+    def add(p):
+        if p and Path(p).is_file() and str(p) not in picks:
+            picks.append(str(p))
+
+    # assembler + deps (Maven Central) from build/tools
+    for name in ("smali-3.0.9-g.jar", "jcommander-1.72.jar", "antlr-runtime-3.5.2.jar"):
+        add(tools / name)
+    # baksmali + dexlib2 + util 3.0.9 — prefer vendored build/tools, else Android Studio
+    for name in ("smali-baksmali-3.0.9.jar", "smali-dexlib2-3.0.9.jar", "smali-util-3.0.9.jar"):
+        add(tools / name)
+    if not (tools / "smali-baksmali-3.0.9.jar").is_file():
+        as_lib = None
+        for base in (os.environ.get("ANDROID_STUDIO_HOME", ""),
+                     r"C:/Data/Apps/Android Studio",
+                     r"C:/Program Files/Android/Android Studio"):
+            if base and (Path(base) / "plugins" / "android" / "lib" / "smali-baksmali-3.0.9.jar").is_file():
+                as_lib = Path(base) / "plugins" / "android" / "lib"
+                break
+        if as_lib:
+            for name in ("smali-baksmali-3.0.9.jar", "smali-dexlib2-3.0.9.jar", "smali-util-3.0.9.jar"):
+                add(as_lib / name)
+    # JRE guava (the Android-flavoured guava lacks Lists.newArrayList)
+    for pat in (r"C:/Data/Apps/ghidra_*/Ghidra/Framework/*/lib/guava-*.jar", "build/tools/guava-*.jar"):
+        g = sorted(glob.glob(str(ROOT / pat)) if not pat[1:3] == ":/" else glob.glob(pat))
+        if g:
+            add(g[0])
+            break
+    if not picks:
+        sys.exit("error: no smali jars found; pass --smali-cp or set SMALI_CP")
+    return ";".join(_win(j) for j in picks)
+
+
+def find_java():
+    j = shutil.which("java")
+    if j:
+        return j
+    jh = os.environ.get("JAVA_HOME")
+    if jh:
+        p = Path(jh) / "bin" / ("java.exe" if IS_WIN else "java")
+        if p.is_file():
+            return str(p)
+    sys.exit("error: java not found on PATH or JAVA_HOME")
+
+
+def run(cp, main, args):
+    cmd = [find_java(), "-cp", cp, main] + args
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.stderr.write(r.stdout + "\n" + r.stderr + "\n")
+        sys.exit("error: %s failed (rc=%d)" % (main, r.returncode))
+    return r
+
+
+# ---------------------------------------------------------------------- stages
+def disassemble(cp, dex, outdir):
+    run(cp, "com.android.tools.smali.baksmali.Main", ["d", str(dex), "-o", str(outdir)])
+
+
+def assemble(cp, smalidir, outdex):
+    run(cp, "com.android.tools.smali.smali.Main", ["a", str(smalidir), "-o", str(outdex)])
+
+
+def smali_methods(text):
+    """Yield (start_line, end_line, name, [instr line indices]) for each .method."""
+    lines = text.split("\n")
+    cur = None
+    for i, ln in enumerate(lines):
+        s = ln.strip()
+        if s.startswith(".method"):
+            cur = [i, None, s.split()[-1].split("(")[0], []]
+        elif s.startswith(".end method") and cur:
+            cur[1] = i
+            yield cur
+            cur = None
+        elif cur is not None and s and not s.startswith((".", ":", "#")):
+            cur[3].append(i)
+    # (indices are into the full lines list)
+
+
+def apply_edits(smali_dir):
+    total = 0
+    for cls, meth, old_re, new_re, expected in EDITS:
+        path = Path(smali_dir) / (cls + ".smali")
+        if not path.is_file():
+            sys.exit("error: %s not found" % path)
+        text = path.read_text(encoding="utf-8")
+        lines = text.split("\n")
+        old = re.compile(old_re)
+        hits = []  # (line_index, m)
+        for (s, e, name, ins) in smali_methods(text):
+            if name != meth:
+                continue
+            for li in ins:
+                m = old.match(lines[li].strip())
+                if m:
+                    hits.append((li, m))
+        if len(hits) != expected:
+            sys.exit("error: %s.%s: expected %d match(es) of /%s/, found %d"
+                     % (cls, meth, expected, old_re, len(hits)))
+        for li, m in hits:
+            indent = re.match(r"^(\s*)", lines[li]).group(1)
+            lines[li] = indent + old.sub(new_re, lines[li].strip())
+            total += 1
+            print("  edit %s.%s: %r" % (cls, meth, lines[li].strip()))
+        path.write_text("\n".join(lines), encoding="utf-8")
+    return total
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("in_dex")
+    ap.add_argument("out_dex")
+    ap.add_argument("--smali-cp", help="full Java classpath for baksmali/smali")
+    ap.add_argument("--keep", action="store_true", help="keep the disassembled smali dir")
+    args = ap.parse_args()
+
+    cp = find_classpath(args.smali_cp)
+    work = Path(tempfile.mkdtemp(prefix="smali_stage_"))
+    smali_dir = work / "smali"
+    try:
+        print("[smali] disassembling %s" % args.in_dex)
+        disassemble(cp, args.in_dex, smali_dir)
+        n = sum(1 for _ in smali_dir.rglob("*.smali"))
+        print("[smali] %d classes" % n)
+        print("[smali] applying %d edit-spec(s)" % len(EDITS))
+        edited = apply_edits(smali_dir)
+        print("[smali] %d instruction lines edited; assembling" % edited)
+        assemble(cp, smali_dir, args.out_dex)
+        print("[smali] wrote %s (%d bytes)" % (args.out_dex, os.path.getsize(args.out_dex)))
+        if args.keep:
+            print("[smali] kept smali at %s" % smali_dir)
+            return
+    finally:
+        if not args.keep:
+            shutil.rmtree(work, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    main()

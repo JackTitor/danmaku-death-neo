@@ -500,9 +500,36 @@ coupling above — `.C` is written `v5/v3/v2` in `b/q.d`); and `b/z %150 ==
 **activate** elements with `150 ≤ 2·idx+1 < 300` that are dead at 60 Hz (`.D`
 resets at `const/16 300`), a behaviour change, so it is left.
 
+### Smali stage — size-changing edits (lit8 -> lit16)
+
+Dropping size-preservation unlocks the gates blocked *only* by literal width.
+`scripts/smali_stage.py` runs after `dexpatch.py`: it baksmali-disassembles the
+byte-patched dex, applies a small text-edit table addressed by
+(class, method, instruction-index) with a content assertion, and reassembles with
+`smali` so the assembler recomputes every offset (the dex may change size).
+
+Landed this way — the 4 lit8-overflow **equality** cadence gates (2N > 127):
+
+| class.method | gate | before | after |
+|---|---|---|---|
+| `b/f.h` | `.t % 90 == 0` | `rem-int/lit8 #90` | `rem-int/lit16 #180` |
+| `b/h.f` | `.C % 80 == 10` | `#80` | `#160` |
+| `b/h.f` | `.C % 80 == 50` | `#80` | `#160` |
+| `b/o.f` | `.s % 80 == 0` | `#80` | `#160` |
+
+Verified: `dexdump -d` rc=0 / 725 classes; re-disassembling the reassembled dex
+differs from the byte-patched dex in **only these 4 instruction lines** (all else
+byte-identical in smali form). Toolchain: `scripts/fetch_smali_tools.py` vendors
+smali 3.0.9 (assembler, Google Maven) + jcommander 1.72 + antlr 3.5.2 + guava
+32.1.3-jre (Maven Central) + baksmali 3.0.9 (copied from Android Studio — the
+only non-Maven piece) into `build/tools/` (gitignored). `build.py --hz 120` now
+runs `dexpatch.py` then `smali_stage.py`.
+
 ### Still pending
 
-- **11 `rem` gates above** — 3 phase windows, 4 dynamic-threshold, 4 lit8-overflow.
+- **7 `rem` gates remain** — 3 phase windows, 4 dynamic-threshold. (The 4
+  lit8-overflow equality gates — `b/f %90`, `b/h %80`x2, `b/o %80` — are now
+  **done** via the smali stage above.)
 - **Field-modulus cadence** (`rem-int/2addr`, `<counter> % <field> == 0` in
   `b/af`, `b/w`, `b/z`, …): the period is a per-difficulty FIELD set in each
   class initialiser; doubling requires editing those field inits too — pairs

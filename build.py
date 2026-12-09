@@ -331,10 +331,13 @@ def main():
               + ("-120hz" if args.hz == "120" else ""))
     dex = None
     if args.hz == "120":
+        raw = BUILD / "classes-120hz-bytepatched.dex"
         dex = BUILD / "classes-120hz.dex"
-        print("[3b/6] patching classes.dex for 120 Hz")
+        print("[3b/6] patching classes.dex for 120 Hz (byte patches)")
         run([sys.executable, ROOT / "scripts" / "dexpatch.py",
-             EXTRACTED / "classes.dex", dex])
+             EXTRACTED / "classes.dex", raw])
+        print("[3c/6] widening literals via smali (size-changing gates)")
+        run([sys.executable, ROOT / "scripts" / "smali_stage.py", raw, dex])
     keystore = resolve_keystore(args.keystore)
     make_keystore(keystore)
     signed = package(so, apksigner, zipalign, keystore,
