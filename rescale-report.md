@@ -360,14 +360,34 @@ Verification: `dexpatch.py` exit 0, all 53 sites assert + patch, `dexdump -d`
 rc=0 / 725 classes, size 1,013,332 B, differing bytes **440** = 360 + 80
 (this batch; 28 sites borrow = 2 bytes, 25 do not = 1 byte).
 
+### Class `o` — bullet integrator (patched, 22 sites)
+
+`o.p` is alpha (faded `p -= 0.035` per tick in `e/f/g/a`), `o.q` is the fade
+timer (`q -= 6` per tick, reset to 255 in `b()`), `o.k` is a scale decaying
+`k *= 0.98` per tick in `a()`. All are per-tick, so all are rescaled:
+
+- **4× alpha decay** `0.035` → `0.0175` (halve) — `e`/`f`/`g`/`a`.
+- **17× fade timer** `add-int/lit8 …, #-6` → `#-3` (halve) — `e`,`f`,`g` and
+  14 sites in `a()`.
+- **1× exponential damping** `k *= 0.98` → `k *= 0.98994946` (= √0.98) — the
+  decay is multiplicative, so 120 Hz needs the square root, **not** a halving
+  (a halving would over-damp; the half-life is what must be preserved).
+- Left alone: `o.b()V`'s `1.5`/`0.2`/`1.1`/`1.2` (one-time hit-scale / alpha
+  presets) and `g`'s `0.375 × index` (per-bullet ring geometry), not per-tick
+  rates.
+
+Verification: 22 sites assert + patch; size 1,013,332 B; differing bytes **468**
+= 440 + 28 (4 alpha = 2 B each since `0x3D0F`→`0x3C8F` borrows, 17 timer = 1 B
+each, 1 damping = 3 B because the top exponent byte `0x3f` is unchanged);
+`dexdump -d` rc=0 / 725 classes; patched dump shows `0.0175`×4 and
+`const v1, #float 0.989949 // #3f7d6d54`.
+
 ### Still pending
 
 - The remaining pattern classes (`b/z`, `b/m$c`, `b/s$a`) — these spawn via
   vector-component helpers (`p.b(FFIFFFII)Z`→`o.a(FFIFFFII)V` sets o's velocity
   fields directly with no cos/sin) rather than scalar-speed spawners, so each
-  caller computes `vx,vy` inline and needs a per-class trace of the underlying
-  speed/angle before halving.
-- Class `o` integrator: `0.98f` damping (`0x0583CE`, needs `√`), `0.375f`/`0.2f`
-  (`o.b:()V`), `0.035f` alpha decay (`o.e:()V`), `o.q += -6`.
+  caller computes `vx,vy` inline (e.g. `mul-float v5, jitteredAngle, speed`) and
+  needs a per-class trace of the underlying speed/angle before halving.
 - The 197 int RMW sites: classify frame-counted durations (double) vs cadence
   counters (leave).

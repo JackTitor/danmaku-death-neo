@@ -311,6 +311,28 @@ BATCH2_FLOAT_HALVINGS = [
     (0x056548, "h16", 0x4158, "b/y.f .L += 13.5 (angular rate)"),
 ]
 
+# --- Class o: bullet integrator per-tick decays ----------------------------
+# o.p = alpha (faded 0.035/tick in e/f/g/a), o.q = fade timer (q -= 6/tick,
+# reset to 255 in b()), o.k = a scale decaying 0.98/tick (exponential decay, so
+# 120 Hz needs sqrt(0.98) not a halving).  alpha and the timer are linear per-
+# tick decrements -> halve; the exponential damping -> replace with sqrt.
+O_ALPHA_HALVINGS = [
+    (0x06D452, "c", 0x3D0F, "o.e alpha -= 0.035/tick"),
+    (0x06D66C, "c", 0x3D0F, "o.f alpha -= 0.035/tick"),
+    (0x06D7D8, "c", 0x3D0F, "o.g alpha -= 0.035/tick"),
+    (0x06D812, "c", 0x3D0F, "o.a alpha -= 0.035/tick"),
+]
+# add-int/lit8 vX, vX, #-6  ->  #-3  (fade timer q -= 6/tick). opcode 0xd8,
+# signed 8-bit literal at off+3.
+O_Q_DECREMENTS = [
+    0x06D462, 0x06D67C, 0x06D7E8, 0x06D944, 0x06DA88, 0x06DBA6, 0x06DD82,
+    0x06DE84, 0x06DFFC, 0x06E032, 0x06E14A, 0x06E22E, 0x06E322, 0x06E402,
+    0x06E458, 0x06E682, 0x06E722,
+]
+# const vX, #float 0.98 (#3f7ae148) -> sqrt(0.98) (#3f7d6d54); exponential
+# per-tick damping, exact scaling for 120 Hz = sqrt factor.
+O_DAMPING = (0x06E340, 0x3F7AE148, 0x3F7D6D54, "o.a o.k *= 0.98 -> sqrt(0.98)")
+
 
 # ---------------------------------------------------------------------------
 # Dalvik assembler (only the formats this patch needs)
@@ -762,6 +784,46 @@ def patch_float_halvings(buf, entries=None, note="per-tick float rates"):
     return len(entries)
 
 
+def patch_int_lit8(buf, off, old, new, label):
+    """Assert `add-int/lit8 vA, vB, #old` (0xd8) at off and rewrite the signed
+    8-bit literal (at off+3) to #new.  Size-preserving."""
+    if buf[off] != 0xD8:
+        raise SystemExit("0x%06x: not add-int/lit8 (0x%02x)" % (off, buf[off]))
+    cur = buf[off + 3]
+    if cur != (old & 0xFF):
+        raise SystemExit("0x%06x: expected lit8 #%d, found #%d"
+                         % (off, old, cur - 256 if cur > 127 else cur))
+    buf[off + 3] = new & 0xFF
+    print("int lit8     0x%06x: #%d -> #%d   (%s)" % (off, old, new, label))
+
+
+def patch_const32_float(buf, off, old_lit, new_lit, label):
+    """Assert `const vA, #float` (0x14) with 32-bit LE literal old_lit at off+2
+    and replace the literal with new_lit.  Size-preserving."""
+    if buf[off] != 0x14:
+        raise SystemExit("0x%06x: not const (0x%02x)" % (off, buf[off]))
+    cur = struct.unpack_from("<I", buf, off + 2)[0]
+    if cur != old_lit:
+        raise SystemExit("0x%06x: expected literal 0x%08x, found 0x%08x"
+                         % (off, old_lit, cur))
+    struct.pack_into("<I", buf, off + 2, new_lit)
+    print("const32 f    0x%06x: 0x%08x -> 0x%08x   (%s)"
+          % (off, old_lit, new_lit, label))
+
+
+def patch_class_o(buf):
+    """Class o bullet integrator: halve linear per-tick decays, sqrt the
+    exponential damping.  See O_ALPHA_HALVINGS / O_Q_DECREMENTS / O_DAMPING."""
+    n = patch_float_halvings(buf, O_ALPHA_HALVINGS, "class o alpha decay")
+    for off in O_Q_DECREMENTS:
+        patch_int_lit8(buf, off, -6, -3, "o fade timer q -= 6 -> -3")
+    off, old_lit, new_lit, label = O_DAMPING
+    patch_const32_float(buf, off, old_lit, new_lit, label)
+    total = n + len(O_Q_DECREMENTS) + 1
+    print("class o integrator rescaled: %d sites (exact, size-preserving)" % total)
+    return total
+
+
 def patch(data):
     header = parse_header(data)
     code_off, midx = find_method(
@@ -787,6 +849,7 @@ def patch(data):
     patch_float_halvings(buf, BD_FLOAT_HALVINGS, "b/d per-tick float rates")
     patch_float_halvings(buf, BATCH2_FLOAT_HALVINGS,
                          "pattern-class float rates batch2 (b/h b/j b/n b/q b/y)")
+    patch_class_o(buf)
     for i, unit in enumerate(block):
         struct.pack_into("<H", buf, insns_off + (REGION_START + i) * 2, unit)
 
