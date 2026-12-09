@@ -382,12 +382,28 @@ each, 1 damping = 3 B because the top exponent byte `0x3f` is unchanged);
 `dexdump -d` rc=0 / 725 classes; patched dump shows `0.0175`×4 and
 `const v1, #float 0.989949 // #3f7d6d54`.
 
+### Classes `b/z`, `b/m$c`, `b/s$a` — bullet patterns (patched, 28 sites)
+
+The three remaining classes. `b/z` and `b/s$a` fire through `p.b(FFIFFFII)Z` →
+`o.a(FFIFFFII)V`, which stores **`o.i` = speed (arg3)** and **`o.n` = angle
+(arg4)**; `o.a()` later does `vx = cos(.n)·.i`. So arg3 is a scalar speed, but
+each call site computes it inline from a per-difficulty factor.
+
+| class | sites | what is halved |
+|---|---|---|
+| `b/z` | 11 | speeds `.I`/`.J`/`.M` (written per difficulty; `.J`→`3.5·.J` base for 8 spawns, `.I`→`.I·(1.9+0.6i)`, `.M` is `v11` in `b/z.a(FFFF)V`), `.P` aim-sweep rate (`<init>` 1.1 + `d` 1.8), ring `p.a` speed 7.0 |
+| `b/m$c` (via `b/m`) | 8 | `b/m$c` reads speeds through `b/m.c()`/`b/m.f()` getters = `b/m.C`/`b/m.F` (read *only* by those getters); halved per difficulty (`.C` 2.1/2.7/3.3/3.5, `.F` 3.0/3.6/4.2/4.4) |
+| `b/s$a` | 9 | per-difficulty speed scale `v11` (0.5/0.75/1.0/1.2, ×jitter base), inline `p.b` speeds 0.7/2.0/4.0, and per-tick `.f += 0.03` (alpha) / `.j += 5.0` rates |
+
+**Deferred in `b/z`:** one `p.a(FFDFIIDFF)Z` spawn (`0x057CD4`) whose speed is
+`arg3 = v11·v13/.U` — a per-bullet quotient with no single halvable literal;
+it is left as-is and noted here rather than approximated.
+
+Verification: `dexpatch.py` exit 0, all 28 sites assert + patch, `dexdump -d`
+rc=0 / 725 classes, size 1,013,332 B, differing bytes **509** = 468 + 41.
+
 ### Still pending
 
-- The remaining pattern classes (`b/z`, `b/m$c`, `b/s$a`) — these spawn via
-  vector-component helpers (`p.b(FFIFFFII)Z`→`o.a(FFIFFFII)V` sets o's velocity
-  fields directly with no cos/sin) rather than scalar-speed spawners, so each
-  caller computes `vx,vy` inline (e.g. `mul-float v5, jitteredAngle, speed`) and
-  needs a per-class trace of the underlying speed/angle before halving.
+- One `b/z` `p.a(FFDFIIDFF)Z` spawn (`0x057CD4`, speed `v11·v13/.U`).
 - The 197 int RMW sites: classify frame-counted durations (double) vs cadence
   counters (leave).

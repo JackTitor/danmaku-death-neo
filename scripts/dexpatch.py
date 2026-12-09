@@ -311,6 +311,47 @@ BATCH2_FLOAT_HALVINGS = [
     (0x056548, "h16", 0x4158, "b/y.f .L += 13.5 (angular rate)"),
 ]
 
+# --- Pattern classes batch 3 (b/z, b/m$c→b/m, b/s$a) -----------------------
+# b/z spawns via p.b(FFIFFFII)Z whose arg3 is o.i (speed) and arg4 is o.n
+# (angle, o.a() does vx=cos(.n)·.i).  Speeds derive per-difficulty from .I/.J/.M
+# and the .P aim-sweep rate.  b/m$c reads its speeds through b/m's c()/f()
+# getters (= b/m.C / b/m.F), so those parent fields are halved.  b/s$a scales
+# p.a speeds by a per-difficulty v11 and keeps per-tick .f/.j rates.
+BATCH3_FLOAT_HALVINGS = [
+    # b/z — speeds .I/.J/.M + .P aim rate + ring 7.0
+    (0x056C94, "c", 0x3F8C, "b/z.<init> .P=1.1 (sweep rate, br1-3)"),
+    (0x05733C, "c", 0x3F66, "b/z.d .I/.J=0.9 (shared v4, br1)"),
+    (0x057342, "c", 0x3F4C, "b/z.d .M=0.8 (shared v3, br1-2)"),
+    (0x057348, "h16", 0x3F80, "b/z.d .I/.J=1.0 (shared v2, br2)+.M br3"),
+    (0x057436, "c", 0x3F86, "b/z.d .I=1.05 (br3)"),
+    (0x057440, "c", 0x3F8C, "b/z.d .J=1.1 (br3)"),
+    (0x057468, "c", 0x3F73, "b/z.d .I=0.95 (br4)"),
+    (0x057472, "c", 0x3F99, "b/z.d .J=1.2 (br4)"),
+    (0x05747C, "c", 0x3F93, "b/z.d .M=1.15 (br4)"),
+    (0x057496, "c", 0x3FE6, "b/z.d .P=1.8 (sweep rate, br4)"),
+    (0x05711A, "h16", 0x40E0, "b/z ring p.a speed=7.0 (inline)"),
+    # b/m (parent of b/m$c) — .C/.F speeds via c()/f() getters
+    (0x04AC1C, "c", 0x4006, "b/m.d .C=2.1 (speed→.C getter)"),
+    (0x04AC98, "c", 0x402C, "b/m.d .C=2.7"),
+    (0x04AD16, "c", 0x4053, "b/m.d .C=3.3"),
+    (0x04AB9A, "h16", 0x4060, "b/m.d .C=3.5 (shared v5)"),
+    (0x04AC32, "h16", 0x4040, "b/m.d .F=3.0 (speed→.F getter)"),
+    (0x04ACAE, "c", 0x4066, "b/m.d .F=3.6"),
+    (0x04AD2C, "c", 0x4086, "b/m.d .F=4.2"),
+    (0x04AB94, "c", 0x408C, "b/m.d .F=4.4 (shared v6)"),
+    # b/s$a — speed scale v11 + inline p.b speeds + per-tick .f/.j rates
+    (0x04F814, "h16", 0x3F00, "b/s$a speed scale 0.5"),
+    (0x04FBDE, "h16", 0x3F40, "b/s$a speed scale 0.75"),
+    (0x04FBF8, "h16", 0x3F80, "b/s$a speed scale 1.0"),
+    (0x04FC02, "c", 0x3F99, "b/s$a speed scale 1.2"),
+    (0x04F842, "c", 0x3F33, "b/s$a p.b speed 0.7"),
+    (0x04FFC4, "h16", 0x4000, "b/s$a p.b speed 2.0"),
+    (0x05005E, "h16", 0x4080, "b/s$a p.b speed 4.0"),
+    (0x04FF44, "c", 0x3CF5, "b/s$a .f += 0.03 (alpha rate)"),
+    (0x04FF84, "h16", 0x40A0, "b/s$a .j += 5.0 (rate)"),
+]
+
+
 # --- Class o: bullet integrator per-tick decays ----------------------------
 # o.p = alpha (faded 0.035/tick in e/f/g/a), o.q = fade timer (q -= 6/tick,
 # reset to 255 in b()), o.k = a scale decaying 0.98/tick (exponential decay, so
@@ -850,6 +891,8 @@ def patch(data):
     patch_float_halvings(buf, BATCH2_FLOAT_HALVINGS,
                          "pattern-class float rates batch2 (b/h b/j b/n b/q b/y)")
     patch_class_o(buf)
+    patch_float_halvings(buf, BATCH3_FLOAT_HALVINGS,
+                         "pattern-class float rates batch3 (b/z b/m b/s$a)")
     for i, unit in enumerate(block):
         struct.pack_into("<H", buf, insns_off + (REGION_START + i) * 2, unit)
 
