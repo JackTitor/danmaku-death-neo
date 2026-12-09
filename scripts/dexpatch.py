@@ -210,6 +210,38 @@ PATTERN_FLOAT_HALVINGS = [
     (0x0385E0, "h16", 0x4130, "b/ac.d       .y = 11.0   (speed, branch 4)"),
 ]
 
+# b/d — float fields: .z angular spread, .B angular spread, .D 0..1 speed-spread
+#   ratio, .E rem-float modulo period, .c/.d absolute emitter origin, .L/.M spawn
+#   offsets (all left).  .u/.A/.C are bullet SPEEDS loaded into arg3 of the proven
+#   p.a(FFIFFI)Z spawner (which computes vx=cos(angle)*speed) — written per
+#   difficulty in d:()V across four switch branches.  Three of those writes take
+#   their value from register v3, set once at d() top to 4.0 (#4080) and read
+#   only at the three `iput v3` speed stores, so halving v3 at source rescales
+#   all three.  g:()V and j:()V additionally spawn with an inline 4.0 speed
+#   literal.  g's 3.0/7.0 are aw.a() angle-jitter amplitudes (added to the angle
+#   register, not the speed) and are left alone.  Ring emitter p.a(FFIFIFFI)V
+#   (.G=8.0, 2.8) and p.e(FFIIFFI)V (2.6), the .q/1.0 countdown and the methods
+#   m/n/o d$a.a(F) path are deferred pending separate tracing.
+BD_FLOAT_HALVINGS = [
+    # b/d.d:()V — per-difficulty bullet speeds .u / .A / .C
+    (0x04024E, "c",   0x4046, "b/d.d   .u = 3.1    (speed, branch 1)"),
+    (0x0402EC, "c",   0x4053, "b/d.d   .u = 3.3    (speed, branch 2)"),
+    (0x040374, "h16", 0x4060, "b/d.d   .u = 3.5    (speed, branch 3)"),
+    (0x040284, "c",   0x4066, "b/d.d   .A = 3.6    (speed, branch 1)"),
+    (0x04031C, "c",   0x4073, "b/d.d   .A = 3.8    (speed, branch 2)"),
+    (0x040410, "h16", 0x4090, "b/d.d   .A = 4.5    (speed, branch 4)"),
+    (0x040326, "h16", 0x4090, "b/d.d   .C = 4.5    (speed, branch 2)"),
+    (0x0403A4, "h16", 0x40A0, "b/d.d   .C = 5.0    (speed, branch 3)"),
+    (0x040418, "h16", 0x40C0, "b/d.d   .C = 6.0    (speed, branch 4)"),
+    # b/d.d:()V — shared register v3 (feeds .C/.A/.u in branches 1/3/4)
+    (0x0401F8, "h16", 0x4080, "b/d.d   v3 = 4.0    (shared speed reg)"),
+    # g:()V / j:()V — inline speed literals passed as arg3 of p.a(FFIFFI)Z
+    (0x04067C, "h16", 0x4080, "b/d.g   speed = 4.0  (inline)"),
+    (0x040B1C, "h16", 0x4080, "b/d.j   speed = 4.0  (inline)"),
+    (0x040B5A, "h16", 0x4080, "b/d.j   speed = 4.0  (inline)"),
+    (0x040B9C, "h16", 0x4080, "b/d.j   speed = 4.0  (inline)"),
+]
+
 
 # ---------------------------------------------------------------------------
 # Dalvik assembler (only the formats this patch needs)
@@ -683,6 +715,7 @@ def patch(data):
     patch_frame_durations(buf)
     patch_float_halvings(buf)
     patch_float_halvings(buf, PATTERN_FLOAT_HALVINGS, "pattern-class float rates")
+    patch_float_halvings(buf, BD_FLOAT_HALVINGS, "b/d per-tick float rates")
     for i, unit in enumerate(block):
         struct.pack_into("<H", buf, insns_off + (REGION_START + i) * 2, unit)
 

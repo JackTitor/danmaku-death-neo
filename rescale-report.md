@@ -274,15 +274,74 @@ counters (`.t`, `.J`/`.M`, `.v`, `.x`, `.z`) are left for the int RMW pass.
 
 Verification: `dexpatch.py` exit 0, all 9 sites assert + patch, `dexdump -d`
 rc=0, every site decodes to the halved value, output size unchanged (1,013,332
-B). Bytes differing from the original now **341** = 326 (Tasks 1+2+5+6+7) +
-**15** (this task; 6 sites change two bytes because the halving borrows into the
-exponent half-word, 3 change one because it does not).
+B). Bytes differing from the original after this task: **341** = 326
+(Tasks 1+2+5+6+7) + **15** (this task; 6 sites change two bytes because the
+halving borrows into the exponent half-word, 3 change one because it does not).
+
+### Class `b/d` — bullet pattern (patched, 14 sites)
+
+`jakiganicsystems/danmakudeath/b/d` is a richer pattern class: four difficulty
+branches in `d:()V`, 24 `p.a(FFIFFI)Z` spawns (f×1, g×1, h×10, i×9, j×3), a ring
+emitter and an inner-class spawn path. Floats were classified by **spawn-arg
+role**, not magnitude: `p.a(FFIFFI)Z` is `(x, y, int, speed, angle, int)` with
+`speed` proven to be the `cos/sin` multiplier.
+
+- **Speeds (halve).** `.u`/`.A`/`.C` are the bullet speeds written per difficulty
+  in `d:()V` and loaded into arg3 in methods `f`/`h`/`i`. Three of those writes
+  take their value from register `v3`, set once at the top of `d()` to `4.0`
+  (`#4080`) and read *only* at the three `iput v3` speed stores — so halving `v3`
+  at source covers the `.C`/`.A`/`.u` branch values at once. `g:()V` and `j:()V`
+  also spawn with an inline `4.0` speed literal.
+- **Geometry (leave).** `.z`/`.B` angular spreads, `.D` a 0..1 speed-spread
+  ratio, `.E` a `rem-float` modulo period, `.c`/`.d` absolute emitter origin,
+  `.L`/`.M` spawn offsets, and `g`'s `3.0`/`7.0` `aw.a()` angle-jitter
+  amplitudes (added to the angle register, not the speed).
+
+`b/d.d:()V` — 10 sites (9 speed constants across the four branches + the shared
+`v3`):
+
+| offset | op | before | after | field |
+|---|---|---|---|---|
+| `0x04024E` | `const` | 3.1 | 1.55 | `.u` (speed, branch 1) |
+| `0x0402EC` | `const` | 3.3 | 1.65 | `.u` (speed, branch 2) |
+| `0x040374` | `const/high16` | 3.5 | 1.75 | `.u` (speed, branch 3) |
+| `0x040284` | `const` | 3.6 | 1.8 | `.A` (speed, branch 1) |
+| `0x04031C` | `const` | 3.8 | 1.9 | `.A` (speed, branch 2) |
+| `0x040410` | `const/high16` | 4.5 | 2.25 | `.A` (speed, branch 4) |
+| `0x040326` | `const/high16` | 4.5 | 2.25 | `.C` (speed, branch 2) |
+| `0x0403A4` | `const/high16` | 5.0 | 2.5 | `.C` (speed, branch 3) |
+| `0x040418` | `const/high16` | 6.0 | 3.0 | `.C` (speed, branch 4) |
+| `0x0401F8` | `const/high16` | 4.0 | 2.0 | `v3` (shared speed reg, branches 1/3/4) |
+
+`b/d.g`/`b/d.j` — 4 inline speed literals:
+
+| offset | op | before | after | field |
+|---|---|---|---|---|
+| `0x04067C` | `const/high16` | 4.0 | 2.0 | `g` spawn speed |
+| `0x040B1C` | `const/high16` | 4.0 | 2.0 | `j` spawn speed |
+| `0x040B5A` | `const/high16` | 4.0 | 2.0 | `j` spawn speed |
+| `0x040B9C` | `const/high16` | 4.0 | 2.0 | `j` spawn speed |
+
+**Deferred in `b/d`:** the ring emitter `p.a(FFIFIFFI)V` @`0x040abc`
+(`.G`=14.0/8.0, inline `2.8`), the `p.e(FFIIFFI)V` @`0x040bf4` call (inline
+`2.6`), the `.q`/`1.0` per-tick countdown (possibly `−0.5`), the `.E` `rem-float`
+modulo period (40–68, likely a frame period to double), the `.e:J` elapsed counter
+and the methods `m`/`n`/`o` `d$a.a(F)` spawn path. Each needs its own call-role
+trace before it is touched.
+
+Verification: `dexpatch.py` exit 0, all 14 sites assert + patch, `dexdump -d`
+rc=0 / 725 classes, every site decodes to the halved value, output size unchanged
+(1,013,332 B). Bytes differing from the original now **360** = 341 + **19**
+(this task; 5 sites borrow into the exponent half-word = 2 bytes each, 9 do not =
+1 byte each). Patched-disassembly check confirms `.u`→1.55/1.65/1.75,
+`.A`→1.8/1.9/2.25, `.C`→2.25/2.5/3.0, `v3`+inline→2.0, while the untouched
+`.z`=2.5 angular spread and the method-`i` `5.0`/`4.0` fan constants remain.
 
 ### Still pending
 
-- The other ~10 pattern classes (`b/d`, `b/h`, `b/j`, `b/n`, `b/q`,
-  `b/y`, `b/z`, `b/a`, `b/m$c`, `b/s$a`) — same float-halving treatment once
-  their speed/rate literals are identified.
+- The other 9 pattern classes (`b/h`, `b/j`, `b/n`, `b/q`, `b/y`, `b/z`, `b/a`,
+  `b/m$c`, `b/s$a`) — same float-halving treatment once their speed/rate
+  literals are identified.
 - Class `o` integrator: `0.98f` damping (`0x0583CE`, needs `√`), `0.375f`/`0.2f`
   (`o.b:()V`), `0.035f` alpha decay (`o.e:()V`), `o.q += -6`.
 - The 197 int RMW sites: classify frame-counted durations (double) vs cadence
