@@ -82,19 +82,19 @@ def record(adb, apk, label, outdir, seconds, fg, settle, taps):
         print("[%s] WARN: not on StageDetail (%s)" % (label, top_activity(adb)))
     remote = "/sdcard/%s.mp4" % label
     adb_run(adb, "shell", "rm", "-f", remote)
-    # start recording on the static StageDetail screen, then begin the stage after
-    # a fixed lead so the game-start is at a known offset in the clip
-    lead = 1.2
+    # Deterministic timeline (identical on both builds): record starts at t=0,
+    # START tapped at ~1.0s, combat begins at ~6.0s. Combat therefore sits at the
+    # same clip offset in both recordings -> the side-by-side is time-aligned.
     adb_run(adb, "shell",
             "screenrecord --bit-rate 8000000 --time-limit %d %s >/dev/null 2>&1 &"
-            % (seconds + 3, remote))
-    time.sleep(lead)
-    tap(adb, *taps["start"])            # START -> GameBase
-    wait_activity(adb, "GameBase", 6)
-    time.sleep(0.5)
-    tap(adb, *taps["combat"])           # dismiss ready / begin combat
-    print("[%s] recording ..." % label)
-    time.sleep(seconds + 1.0)
+            % (seconds + 8, remote))
+    time.sleep(1.0)
+    tap(adb, *taps["start"])            # START -> GameBase / ready  (~t=1.0)
+    time.sleep(5.0)
+    tap(adb, *taps["combat"])           # begin combat               (~t=6.0)
+    print("[%s] recording %ds ..." % (label, seconds))
+    # wait past the time-limit so screenrecord finalizes the mp4 (moov atom)
+    time.sleep(seconds + 4.0)
     dst = Path(outdir) / ("%s.mp4" % label)
     adb_run(adb, "pull", remote, str(dst))
     adb_run(adb, "shell", "rm", "-f", remote)
@@ -102,7 +102,36 @@ def record(adb, apk, label, outdir, seconds, fg, settle, taps):
     return dst
 
 
-def compose(fg, left, right, out, ltitle, rtitle, font, lead=1.2, seconds=10):
+def detect_onset(fg, clip, tmp):
+    """Return the combat-start time (s) in `clip` by finding the first tick of the
+    centisecond HUD digits (crop is fixed at 1080x1920). Falls back to None."""
+    import re
+    tmp = Path(tmp)
+    cmd = [fg, "-hide_banner", "-loglevel", "error", "-i", str(clip.resolve()),
+           "-vf", "crop=85:70:800:145,signalstats,metadata=print:file=%s" % tmp.name,
+           "-an", "-f", "null", "-"]
+    subprocess.run(cmd, capture_output=True, text=True, cwd=str(tmp.parent))
+    d = []
+    t = None
+    try:
+        for line in open(tmp):
+            m = re.search(r"pts_time:([\d.]+)", line)
+            if m:
+                t = float(m.group(1)); continue
+            m = re.search(r"YDIF=([\d.eE+\-]+)", line)
+            if m and t is not None:
+                d.append((t, float(m.group(1)))); t = None
+    except OSError:
+        return None
+    for i, (tt, v) in enumerate(d):
+        if tt > 3.5 and v > 1.0:
+            nxt = [vv for t2, vv in d if tt < t2 <= tt + 0.35]
+            if nxt and max(nxt) > 2.0:
+                return tt
+    return None
+
+
+def compose(fg, left, right, out, ltitle, rtitle, font, trim_l, trim_r, seconds=20):
     out = Path(out)
     # copy the font beside the output and reference it by bare name (a Windows
     # drive colon in fontfile= breaks ffmpeg's filter parser)
@@ -119,10 +148,10 @@ def compose(fg, left, right, out, ltitle, rtitle, font, lead=1.2, seconds=10):
         return ("drawtext=fontfile=%s:text='%s':x=14:y=14:"
                 "fontsize=30:fontcolor=white:box=1:boxcolor=black@0.6:boxborderw=10"
                 % (fontname, e))
-    # trim both to the same stage window (start at `lead`, take `seconds`)
-    trim = "trim=start=%s:duration=%s,setpts=PTS-STARTPTS" % (lead, seconds)
+    tl = "trim=start=%.3f:duration=%d,setpts=PTS-STARTPTS" % (trim_l, seconds)
+    tr = "trim=start=%.3f:duration=%d,setpts=PTS-STARTPTS" % (trim_r, seconds)
     fc = ("[0:v]%s,scale=-2:720,%s[l];[1:v]%s,scale=-2:720,%s[r];"
-          "[l][r]hstack=inputs=2[v]" % (trim, dt(ltitle), trim, dt(rtitle)))
+          "[l][r]hstack=inputs=2[v]" % (tl, dt(ltitle), tr, dt(rtitle)))
     cmd = [fg, "-hide_banner", "-y", "-i", str(left), "-i", str(right),
            "-filter_complex", fc, "-map", "[v]", "-c:v", "libx264",
            "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out)]
@@ -162,9 +191,16 @@ def main():
         r = record(adb, args.apk120, "rec_120", outdir, args.seconds, ff, settle, taps)
     if not (l.exists() and r.exists()):
         sys.exit("missing recording(s)")
+    # auto-sync: trim each clip at its own combat-start (timer first tick)
+    o60 = detect_onset(ff, l, outdir / "_onset_60.txt")
+    o120 = detect_onset(ff, r, outdir / "_onset_120.txt")
+    print("[sync] onset60=%s onset120=%s  offset=%s" % (
+        o60, o120, None if None in (o60, o120) else round(o60 - o120, 3)))
+    trim_l = o60 if o60 is not None else 5.0
+    trim_r = o120 if o120 is not None else 5.0
     compose(ff, l, r, outdir / "compare_60_vs_120.mp4",
             "60Hz (reference)", "120Hz WIP", args.font,
-            lead=1.2, seconds=args.seconds)
+            trim_l, trim_r, seconds=args.seconds)
 
 
 if __name__ == "__main__":
