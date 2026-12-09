@@ -196,6 +196,19 @@ EDITS = [
     ("jakiganicsystems/danmakudeath/b/m", "d()V", 56, "const/16 v0, 0x11", "const/16 v0, 0x22"),
     ("jakiganicsystems/danmakudeath/b/m", "d()V", 85, "const/16 v0, 0xe", "const/16 v0, 0x1c"),
     ("jakiganicsystems/danmakudeath/b/m", "d()V", 117, "const/16 v0, 0x9", "const/16 v0, 0x12"),
+    # --- b/g: .q%dW==0 (.w), .q%dY==10 / ==20 (.y, phase consts double too). ---
+    ("jakiganicsystems/danmakudeath/b/g", "<init>()V", 11, "const/16 v0, 0xc", "const/16 v0, 0x18"),
+    ("jakiganicsystems/danmakudeath/b/g", "d()V", 23, "const/16 v0, 0x17", "const/16 v0, 0x2e"),
+    ("jakiganicsystems/danmakudeath/b/g", "d()V", 46, "const/16 v0, 0x12", "const/16 v0, 0x24"),
+    ("jakiganicsystems/danmakudeath/b/g", "d()V", 53, "const/16 v0, 0xe", "const/16 v0, 0x1c"),
+    ("jakiganicsystems/danmakudeath/b/g", "d()V", 60, "const/16 v0, 0xb", "const/16 v0, 0x16"),
+    ("jakiganicsystems/danmakudeath/b/g", "<init>()V", 15, "const/16 v0, 0x3c", "const/16 v0, 0x78"),
+    ("jakiganicsystems/danmakudeath/b/g", "d()V", 63, "const/16 v0, 0x46", "const/16 v0, 0x8c"),
+    ("jakiganicsystems/danmakudeath/b/g", "d()V", 70, "const/16 v0, 0x41", "const/16 v0, 0x82"),
+    ("jakiganicsystems/danmakudeath/b/g", "d()V", 76, "const/16 v0, 0x3c", "const/16 v0, 0x78"),
+    ("jakiganicsystems/danmakudeath/b/g", "d()V", 83, "const/16 v0, 0x37", "const/16 v0, 0x6e"),
+    ("jakiganicsystems/danmakudeath/b/g", "g()V", 8, "const/16 v1, 0xa", "const/16 v1, 0x14"),
+    ("jakiganicsystems/danmakudeath/b/g", "g()V", 19, "const/16 v1, 0x14", "const/16 v1, 0x28"),
 ]
 
 
