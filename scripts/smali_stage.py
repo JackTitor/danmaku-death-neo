@@ -77,6 +77,38 @@ EDITS = [
      "const/16 v0, 0xc", "const/16 v0, 0x18"),
     ("jakiganicsystems/danmakudeath/b/af", "d", 62,
      "const/16 v0, 0xe", "const/16 v0, 0x1c"),
+    # --- b/w: phase window + .A/.B/.F periods.  Shared regs v2/v4 also feed the
+    #     non-doubling .G, so the two .F stores and one .B store that use a
+    #     shared reg are redirected through scratch v0 (free at each point). ---
+    #   window .C % 700 < 350 -> % 1400 < 700
+    ("jakiganicsystems/danmakudeath/b/w", "g", 79,
+     "rem-int/lit16 v0, v0, 0x2bc", "rem-int/lit16 v0, v0, 0x578"),
+    ("jakiganicsystems/danmakudeath/b/w", "g", 80,
+     "const/16 v1, 0x15e", "const/16 v1, 0x2bc"),
+    #   .A: v5 140 -> 280 (b1..b3) ; b4 const 100 -> 200
+    ("jakiganicsystems/danmakudeath/b/w", "d", 1,
+     "const/16 v5, 0x8c", "const/16 v5, 0x118"),
+    ("jakiganicsystems/danmakudeath/b/w", "d", 58,
+     "const/16 v0, 0x64", "const/16 v0, 0xc8"),
+    #   .B: 12->24, 10->20, 7->14 (const/4 widen), b4 v4=4 -> scratch 8
+    ("jakiganicsystems/danmakudeath/b/w", "d", 27,
+     "const/16 v0, 0xc", "const/16 v0, 0x18"),
+    ("jakiganicsystems/danmakudeath/b/w", "d", 38,
+     "const/16 v0, 0xa", "const/16 v0, 0x14"),
+    ("jakiganicsystems/danmakudeath/b/w", "d", 52,
+     "const/4 v0, 0x7", "const/16 v0, 0xe"),
+    ("jakiganicsystems/danmakudeath/b/w", "d", 62,
+     "iput v4, p0, Ljakiganicsystems/danmakudeath/b/w;->B:I",
+     "const/16 v0, 0x8\n    iput v0, p0, Ljakiganicsystems/danmakudeath/b/w;->B:I"),
+    #   .F: b1 v4=4 -> scratch 8 ; b2 v2=3 -> scratch 6 ; v6 2->4 (b3,b4)
+    ("jakiganicsystems/danmakudeath/b/w", "d", 31,
+     "iput v4, p0, Ljakiganicsystems/danmakudeath/b/w;->F:I",
+     "const/16 v0, 0x8\n    iput v0, p0, Ljakiganicsystems/danmakudeath/b/w;->F:I"),
+    ("jakiganicsystems/danmakudeath/b/w", "d", 42,
+     "iput v2, p0, Ljakiganicsystems/danmakudeath/b/w;->F:I",
+     "const/16 v0, 0x6\n    iput v0, p0, Ljakiganicsystems/danmakudeath/b/w;->F:I"),
+    ("jakiganicsystems/danmakudeath/b/w", "d", 0,
+     "const/4 v6, 0x2", "const/4 v6, 0x4"),
 ]
 
 
@@ -182,7 +214,11 @@ def smali_methods(text):
 
 def apply_edits(smali_dir):
     total = 0
-    for cls, meth, idx, expect, new in EDITS:
+    # Process per (class, method) in DESCENDING instruction-index order: a
+    # multi-line edit (iput -> const+iput) inserts a line, which would shift the
+    # indices of later instructions in the same method; going high->low keeps
+    # every remaining index valid.
+    for cls, meth, idx, expect, new in sorted(EDITS, key=lambda e: (e[0], e[1], -e[2])):
         path = Path(smali_dir) / (cls + ".smali")
         if not path.is_file():
             sys.exit("error: %s not found" % path)

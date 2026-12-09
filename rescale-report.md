@@ -544,21 +544,28 @@ renumbers switch labels/data (benign) and inserts one alignment `nop`. Verified:
 `dexdump` rc=0 / 725 classes; semantic diff vs the byte-patched dex is exactly
 these value edits plus that label renumbering.
 
-##### b/w — deferred (counter tick-rate unknown + register sharing)
+##### b/w — done (per-tick confirmed; scratch-register surgery)
 
-`.C` feeds the window `%700<350` and the `.C % .A`/`% .B`/`% .F` gates, all of
-which would have to double together. But `.C` is incremented **only** in
-`e`/`f`/`g` — not in `a()`, the clear per-frame update (`a()` just integrates
-position, then `invoke-super b/a.a()`). Whether exactly one of `f`/`g` runs per
-frame (`.C` += 1/tick) or another cadence can't be settled statically, so the
-tick-rate is unknown — rescaling by guesswork could halve or double the real
-cadence. Compounding it, the periods load through shared registers: `v4=4` feeds
-`.F` (b1) and `.B` (b4) — which must double — plus `.G` (b4), which must **not**,
-within the same branch; `v2=3` feeds `.F` (b2) and `.G` (b1–b3). Doubling the
-registers corrupts `.G`, so every doubling store would need its own scratch
-register. Deferred pending a state-machine/cadence confirmation.
+`b/a.a()` is a state machine: it dispatches `invoke-virtual …/b/a;.e/.f/.g/…` —
+one state method per frame — so `b/w`'s `.C` (incremented in `f`/`g`) advances
+once per tick. Confirmed, so the periods are safely rescalable. `.C` drives the
+window `% 700 < 350` and the `.C % .A`/`% .B`/`% .F` gates; all double together:
 
-**Remaining (6):** 2 phase windows (`b/w`, `firstaniv`) + 4
+| field | b1 | b2 | b3 | b4 | gate |
+|---|---|---|---|---|---|
+| window | `%700<350` -> `%1400<700` (all) | | | | active phase |
+| `.A` | 140->280 | <- | <- | 100->200 | `.C % .A == 40` (40 unchanged) |
+| `.B` | 12->24 | 10->20 | 7->14 | 4->8 | `.C % .B == 0` |
+| `.F` | 4->8 | 3->6 | 2->4 | 2->4 | `.C % .F == 0` |
+
+Shared regs `v2=3`/`v4=4` also feed the non-doubling `.G`, so the two `.F` stores
+and one `.B` store that use a shared reg are redirected through scratch `v0`
+(free at each point, verified). One `const/4`->`const/16` widening (`.B` b3) adds
+a `nop` for switch-table alignment. Verified: dexdump rc=0 / 725 classes; only
+b/af,b/f,b/h,b/o,b/w change; b/w diffs are the value edits + register-redirects +
+benign label/alignment artifacts.
+
+**Remaining (5):** 1 phase window (`firstaniv`) + 4
 dynamic-threshold gates (`b/i$a`, `b/q`, `b/q$a`, `b/z`). These are *not*
 mechanical doubling — they need register/field surgery now possible in smali but
 not yet written: `b/af`/`b/w` share register `v2` across angular-divisor `.Q` and
