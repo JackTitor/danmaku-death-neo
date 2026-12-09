@@ -312,12 +312,13 @@ EDITS = [
     ("jakiganicsystems/danmakudeath/b/v", "d()V", 301, 'const v0, 0x3f9ae148    # 1.21f', 'const v0, 0x3f8ccccd    # 1.1f'),
     ("jakiganicsystems/danmakudeath/b/v", "d()V", 320, 'const v0, 0x3f947ae1    # 1.16f', 'const v0, 0x3f89dc37    # 1.07703f'),
     ("jakiganicsystems/danmakudeath/b/v", "g()V", 62, 'const v1, 0x3ecccccd    # 0.4f', 'const v1, 0x3e4ccccd    # 0.2f'),
-    # --- ad HUD timer: ad.b(III) treats ad.k (per-frame counter) as 60fps seconds
-    #     (/3600=min, %3600/60=sec). At 120fps double divisors -> 7200/120. ---
-    ("jakiganicsystems/danmakudeath/ad", "b(III)V", 5, "div-int/lit16 v5, p3, 0xe10", "div-int/lit16 v5, p3, 0x1c20"),
-    ("jakiganicsystems/danmakudeath/ad", "b(III)V", 6, "rem-int/lit16 v3, p3, 0xe10", "rem-int/lit16 v3, p3, 0x1c20"),
-    ("jakiganicsystems/danmakudeath/ad", "b(III)V", 7, "div-int/lit8 v4, v3, 0x3c", "div-int/lit8 v4, v3, 0x78"),
-    ("jakiganicsystems/danmakudeath/ad", "b(III)V", 8, "rem-int/lit8 v3, p3, 0x3c", "rem-int/lit8 v3, p3, 0x78"),
+    # --- ad HUD timer: ad.b(III) formats ad.k (per-frame counter) with 60fps math
+    #     (/3600=min, %3600/60=sec, *16.66 frames->ms). Halve the frame count at
+    #     entry so it sees 60fps-equivalent frames -> correct time, digits stay 0..9
+    #     (doubling divisors made a tens-digit reach 10 -> f/b.a[10] ArrayIndexOOB). ---
+    ("jakiganicsystems/danmakudeath/ad", "b(III)V", 5,
+     "div-int/lit16 v5, p3, 0xe10",
+     "div-int/lit8 p3, p3, 0x2\n    div-int/lit16 v5, p3, 0xe10"),
 ]
 
 
