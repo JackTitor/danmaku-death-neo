@@ -10,3 +10,9 @@ danmaku_death.apk
 # python
 __pycache__/
 *.pyc
+
+# analysis scratch (regenerable caches from classes.dis / dexdump)
+*.pkl
+
+# hermes agent runtime/session state
+.hermes/
