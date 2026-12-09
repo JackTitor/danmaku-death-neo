@@ -492,6 +492,14 @@ size-preservation** — widen the literals and re-lay-out dex offsets (a separat
 larger effort). Left unchanged: these 3 boss patterns' phase/rotation runs ~2×
 fast at 120 Hz.
 
+The four *dynamic-threshold* gates fail the same way, each for its own reason:
+`b/i$a %80` is `rem-int/lit8` (→160 overflow); `b/q %7 ≥ .C` and `b/q$a %7 <
+a()` threshold against per-difficulty register **fields** (the class-table
+coupling above — `.C` is written `v5/v3/v2` in `b/q.d`); and `b/z %150 ==
+2·idx+1` is only clean if the element count `.G < 75` — otherwise `%300` would
+**activate** elements with `150 ≤ 2·idx+1 < 300` that are dead at 60 Hz (`.D`
+resets at `const/16 300`), a behaviour change, so it is left.
+
 ### Still pending
 
 - **11 `rem` gates above** — 3 phase windows, 4 dynamic-threshold, 4 lit8-overflow.
