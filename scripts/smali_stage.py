@@ -109,6 +109,11 @@ EDITS = [
      "const/16 v0, 0x6\n    iput v0, p0, Ljakiganicsystems/danmakudeath/b/w;->F:I"),
     ("jakiganicsystems/danmakudeath/b/w", "d", 0,
      "const/4 v6, 0x2", "const/4 v6, 0x4"),
+    # --- b/z: leftover per-element phase gate %150 == 2*idx+1 -> %300.
+    #     .G <= 26 so 2*idx+1 <= 51 < 150: no element is dead at %150, so %300
+    #     activates nothing new (the earlier dead-element worry did not apply). ---
+    ("jakiganicsystems/danmakudeath/b/z", "f", 177,
+     "rem-int/lit16 v0, v0, 0x96", "rem-int/lit16 v0, v0, 0x12c"),
 ]
 
 

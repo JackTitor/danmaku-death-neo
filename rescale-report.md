@@ -565,16 +565,23 @@ a `nop` for switch-table alignment. Verified: dexdump rc=0 / 725 classes; only
 b/af,b/f,b/h,b/o,b/w change; b/w diffs are the value edits + register-redirects +
 benign label/alignment artifacts.
 
-**Remaining (5):** 1 phase window (`firstaniv`) + 4
-dynamic-threshold gates (`b/i$a`, `b/q`, `b/q$a`, `b/z`). These are *not*
-mechanical doubling — they need register/field surgery now possible in smali but
-not yet written: `b/af`/`b/w` share register `v2` across angular-divisor `.Q` and
-spawn-period `.R`, and gate on multiple per-difficulty fields (`.C % .A/.B/.F`);
-`firstaniv`'s counter `.z` is `+= 1` in ~9 methods **and** feeds a `(.z+60)%120`
-phase, so its `%120<60` window is not a plain period; `b/q`/`b/q$a`/`b/i$a`
-threshold against per-difficulty *computed* fields; and `b/z %150 == 2·idx+1`
-would activate elements dead at 60 Hz. Each needs a per-method-verified smali
-edit (the pipeline supports it; the edits are just not written).
+##### b/z — done (per-element phase `%150` -> `%300`)
+
+`.D` is incremented in `f`/`g` (state methods -> per-tick). The last b/z gate,
+`% 150 == 2·idx+1`, doubles to `% 300` (lit16). Loop bound `.G` is 12/15/20/26, so
+`2·idx+1 <= 51 < 150`: every element already fires at `%150`, so `%300` activates
+nothing previously dead — the earlier dead-element concern did not apply.
+Verified: dexdump rc=0 / 725 classes; only the b/z `rem` changed.
+
+**Remaining (4):** `firstaniv` (window) + `b/i$a`, `b/q`, `b/q$a`
+(dynamic-threshold). Deferred because their gate counters' per-tick rate can't be
+established statically: `firstaniv/a` is **not** a `b/a` state-machine subclass
+(its `a()` is a float helper `return b(f,f)`), and `.z` is `+=1` in ~9 phase
+methods while also feeding a complementary `(.z+60)%120` window (so the `+60`
+offset would have to double too); `b/q` has no `+1` increment of its gate counter
+and no resolvable superclass dispatch; `b/q$a`/`b/i$a` are nested entities whose
+threshold is a computed/virtual method. These need a runtime/parent-object trace,
+not static guessing.
 
 ### Still pending
 
