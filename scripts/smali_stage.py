@@ -350,6 +350,22 @@ EDITS = [
     #     (0.08 scroll d/e, 0.004 scale f/g -> 0.04 / 0.002) ---
     ("jakiganicsystems/danmakudeath/z", "a", 1, 'const v4, 0x3b83126f    # 0.004f', 'const v4, 0x3b03126f    # 0.002f'),
     ("jakiganicsystems/danmakudeath/z", "a", 2, 'const-wide v2, 0x3fb47ae147ae147bL    # 0.08', 'const-wide v2, 0x3fa47ae147ae147bL    # 0.04'),
+    # --- bb.e: enemy-object/emitter update (drift bb.d+=bb.h, sin phase bb.l+=bb.c,
+    #     o-pool proximity firing, bb.g lifetime). Authored per 60fps frame; run it
+    #     every other tick (parity in bb.bep) so at 120Hz the galaxies' downward
+    #     drift, the moon's circular motion, the 0.98 damping and the spawn cadence
+    #     all return to 60-rate. (The scripted slam is gameplay-timeline, unaffected.)
+    ("jakiganicsystems/danmakudeath/bb", "e()V", 0,
+     "const/4 v9, 0x0",
+     "sget v0, Ljakiganicsystems/danmakudeath/bb;->bep:I\n    xor-int/lit8 v0, v0, 0x1\n    sput v0, Ljakiganicsystems/danmakudeath/bb;->bep:I\n    if-eqz v0, :bep_run\n    return-void\n:bep_run\n    const/4 v9, 0x0"),
+    # --- b/a.b(I): the background/GALAXY scroll. b/a.g += param per call (per tick),
+    #     wrapping to the next layer image (b/a.f[layer]) when it overflows. Authored
+    #     for 60fps frames, so at 120Hz the galaxies scroll + wrap 2x. Halve the
+    #     per-call delta (p1>>1) so scroll speed matches the unpatched 60Hz baseline.
+    #     Covers all background subclasses via super (b.aa stage bg, firstaniv, b.x).
+    ("jakiganicsystems/danmakudeath/b/a", "b(I)V", 4,
+     "add-int/2addr v0, p1",
+     "shr-int/lit8 p1, p1, 0x1\n    add-int/2addr v0, p1"),
 ]
 
 
@@ -492,6 +508,7 @@ RNG_FREEZE = [
 # --- extra static fields to inject into a class's smali before assembly ---
 FIELDS = {
     "jakiganicsystems/danmakudeath/ad": [".field public static par:I"],
+    "jakiganicsystems/danmakudeath/bb": [".field public static bep:I"],
 }
 
 
