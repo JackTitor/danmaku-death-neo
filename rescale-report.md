@@ -422,36 +422,52 @@ Resolves the items deferred in the `b/d` section above: ring `p.a` speed
 0, size 1,013,332 B, differing bytes **519** = 512 + 7, `dexdump -d` rc=0 / 725
 classes.
 
-### Periodic effect gates: `rem` cadence (patched, 4 sites)
+### Periodic cadence gates: `rem` moduli (patched, 81 sites)
 
-The only `rem-int/lit8` gates whose dividend is a confirmed per-tick counter
-(`iget .X; add-int/lit8 …, #1; iput .X`) — found by tracing every `rem` gate in
-the dex to a global per-tick-counter registry. Doubling the modulus halves the
-firing frequency, exactly compensating for 2× ticks → identical effect density.
+Every `rem-int` immediate-modulus gate whose dividend is a confirmed per-tick
+counter (incremented `+1` inside a per-frame update method `a`/`f`/`g`/`h`/
+`update`) was traced across the whole dex with correct full relative-path class
+resolution. There are **92** such gates; doubling the modulus halves the firing
+frequency, compensating 2× ticks → identical real-time cadence.
 
-| offset | method | before | after | gate |
-|---|---|---|---|---|
-| `0x065C2C` | `m.c` | `l.f % 6` | `% 12` | trail particle |
-| `0x065CA6` | `m.c` | `l.f % 4` | `% 8` | trail particle |
-| `0x065CFA` | `m.c` | `l.f % 6` | `% 12` | trail particle |
-| `0x06EFDE` | `o.c` | `(o.r/3) % 16` | `% 32` | spark |
+**Applied (81)** — all *equality* gates (`%N == 0` via `if-nez`, or `%N == K`
+via `const K; if-ne…`, incl. the `%150 == 2·idx+1` phase) whose doubled modulus
+still fits the instruction's literal width. Spans the pattern classes (`b/ac`,
+`b/c`, `b/f`, `b/h`, `b/k`, `b/m$c`, `b/n`, `b/p`, `b/t`, `b/u`, `b/y`, `b/z`,
+`firstaniv/a`, `j/a/b`), the avatar sprite-anim counters (`avatar/*.draw`), and
+the `m.c`/`o.c` effect gates. Opcode `lit8` (`0xdc`, byte@+3) and the single
+`lit16` (`0xd4`, half-word@+2 — `b/z %150→%300`) are both handled.
 
-**Explicitly NOT changed** (not per-tick counters / absolute time math):
-`ad.b` `%3600`/`%60`/`%10` and `ad.k` `%1000` (ms→H:MM:SS HUD clock), `ae.a`
-digit math. Changing these would break the clock, not preserve it.
+**Left unchanged (11), each documented:**
 
-Verification: exit 0, size 1,013,332 B, differing bytes **523** = 519 + 4,
-`dexdump -d` rc=0 / 725 classes.
+| gate(s) | reason |
+|---|---|
+| `b/af %500<220`, `b/w %700<350`, `firstaniv/a %120<60` | **phase window** `%N<K`: naive modulus-doubling changes the duty cycle; correct fix is `%2N<2K` **plus** the inner `rem-int/2addr` field period (`.R`/`.C`) doubled — cross-gate, left for a paired pass |
+| `b/i$a %80` (vs `b/i.d()`), `b/q %7` (vs `.C`), `b/q$a %7`, `b/z %150` (`==2·idx+1`) | **dynamic threshold** — comparison operand is computed/field, so modulus-doubling alone isn't proven safe |
+| `b/f %90`, `b/h %80`×2, `b/o %80`, `firstaniv/a %120` | **lit8 overflow** — `2N > 127` cannot stay in `rem-int/lit8` without a size-changing `lit16` rewrite |
+
+**Explicitly untouched** (not per-tick counters — absolute/ms math): `ad.b`
+`%3600`/`%60`/`%10`, `ad.k` `%1000` (HUD clock), `ae.a` digit math.
+
+Verification: exit 0, size 1,013,332 B, differing bytes **601** (523 + 78 for
+the 77 new gates), sha1 + adler32 valid, `dexdump -d` rc=0 / 725 classes.
+
+> **Correction:** an earlier draft of this section reported only **4** rem gates
+> as the complete set. That scan used `split('/')[-1]` for class lookup, which
+> mis-resolves classes whose leaf name collides (top-level `m` vs `b/m`, nested
+> `b/*$*`). Re-running with full relative-path resolution found all 92.
 
 ### Still pending
 
+- **11 `rem` gates above** — 3 phase windows, 4 dynamic-threshold, 4 lit8-overflow.
+- **Field-modulus cadence** (`rem-int/2addr`, `<counter> % <field> == 0` in
+  `b/af`, `b/w`, `b/z`, …): the period is a per-difficulty FIELD set in each
+  class initialiser; doubling requires editing those field inits too — pairs
+  with the window gates above.
 - `b/d` `.E` modulo gate (`0x040886`): `.e:J` advances outside the dex, so the
   9-fan's firing period can't be rescaled without confirming that counter's
   semantics (per-frame vs per-ms).
-- The remaining ~270 int read-modify-write counters (classes `j`, `m`, `o`,
-  `ao`, `ap`, `aq`, `w`, `s$a`, …): heterogeneous — type/scale buckets
-  (`o.f`), age counters compared to per-difficulty **fields** (not inline
-  constants, so no mechanical threshold to double), and state-machine steps.
-  These are NOT safely bulk-rescalable; only the 4 verified periodic gates above
-  were touched. Any further change needs per-counter tracing and is mostly
-  visual-cosmetic or must be left.
+- The ~270 int read-modify-write counters (type/scale buckets like `o.f`, age
+  counters compared to per-difficulty fields, state-machine steps): not
+  rescalable at the RMW site; the rescalable subset was the periodic `rem`
+  gates handled above.

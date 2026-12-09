@@ -161,7 +161,10 @@ FLASH_THRESHOLDS = [
 # b.ab.f:()V holds the spawn-block speed literals.  The shared registers v6/v5/
 # v4 (9.0/3.5/5.0) feed .s/.x/.v across all four switch branches, so halving
 # them at their const sites rescales every branch at once.  The int cadence
-# divisors .r/.u/.w and the 0.98f/0.375f/0.2f/0.035f constants are deferred.
+# divisors .r/.u/.w gate on 'rem' over b.ab.e:J, which is a fixed random seed
+# (aw.b(100), written once in b.ab.e:()V) rather than a frame counter, so they
+# are left as-is (see report).  (No 0.98/0.375/0.2/0.035 constants exist in b/ab;
+# those live in class o and are handled by patch_class_o.)
 FLOAT_HALVINGS = [
     # b.ab.d:()V — pattern-initialiser speed + angular-rate literals
     (0x0379BC, "h16", 0x4110, "b.ab.d  .s = 9.0   (shared reg v6)"),
@@ -370,13 +373,92 @@ BD2_FLOAT_HALVINGS = [
 # Per-tick periodic EFFECT gates: every-N-ticks emission driven by a confirmed
 # per-tick counter (l.f spawn-age in m.c trails %6/%4/%6; o.r/3 age in o.c
 # spark %16).  Doubling the rem modulus halves the firing frequency, matching
-# the doubled tick rate -> identical effect density at 120 Hz.  The HUD clock /
-# digit math (ad.b %3600/%60/%10, ae.a) is NOT a per-tick counter and is left.
+# the doubled tick rate -> identical real-time cadence at 120 Hz.  Only
+# EQUALITY gates (%%N==0 or %%N==K) whose doubled modulus still fits the
+# literal width are included; phase windows (%%N<K), dynamic thresholds and
+# lit8-overflow gates are left untouched (see report).
 REM_PERIOD_GATES = [
-    (0x065C2C, 6, 12, "m.c trail l.f%6 -> %12"),
-    (0x065CA6, 4, 8,  "m.c trail l.f%4 -> %8"),
-    (0x065CFA, 6, 12, "m.c trail l.f%6 -> %12"),
-    (0x06EFDE, 16, 32, "o.c spark (o.r/3)%16 -> %32"),
+    (0x031ACA, "lit8", 2, 4, "avatar/Gekkou.draw %2->%4"),
+    (0x032D62, "lit8", 2, 4, "avatar/Reimu.draw %2->%4"),
+    (0x0331A4, "lit8", 3, 6, "avatar/Shinden.draw %3->%6"),
+    (0x0332FA, "lit8", 3, 6, "avatar/Shinden.draw %3->%6"),
+    (0x033312, "lit8", 3, 6, "avatar/Shinden.draw %3->%6"),
+    (0x0336B4, "lit8", 4, 8, "avatar/SpaceShip.draw %4->%8"),
+    (0x03381C, "lit8", 2, 4, "avatar/SpaceShip.draw %2->%4"),
+    (0x0349D4, "lit8", 4, 8, "avatar/VicViper.draw %4->%8"),
+    (0x034A7A, "lit8", 2, 4, "avatar/VicViper.draw %2->%4"),
+    (0x0373F4, "lit8", 12, 24, "b/aa.f %12->%24"),
+    (0x03832A, "lit8", 8, 16, "b/ac.a %8->%16"),
+    (0x038796, "lit8", 15, 30, "b/ac.f %15->%30"),
+    (0x038B2E, "lit8", 25, 50, "b/ac.g %25->%50"),
+    (0x038B3C, "lit8", 50, 100, "b/ac.g %50->%100"),
+    (0x038B84, "lit8", 7, 14, "b/ac.g %7->%14"),
+    (0x03F0E8, "lit8", 5, 10, "b/c.f %5->%10"),
+    (0x03F124, "lit8", 5, 10, "b/c.f %5->%10"),
+    (0x03F186, "lit8", 5, 10, "b/c.f %5->%10"),
+    (0x03F1EC, "lit8", 5, 10, "b/c.f %5->%10"),
+    (0x03F23C, "lit8", 5, 10, "b/c.f %5->%10"),
+    (0x03F28C, "lit8", 5, 10, "b/c.f %5->%10"),
+    (0x04271C, "lit8", 40, 80, "b/f.f %40->%80"),
+    (0x042A06, "lit8", 35, 70, "b/f.f %35->%70"),
+    (0x042BDC, "lit8", 40, 80, "b/f.g %40->%80"),
+    (0x042F3C, "lit8", 40, 80, "b/f.h %40->%80"),
+    (0x042FB2, "lit8", 2, 4, "b/f.h %2->%4"),
+    (0x04450A, "lit8", 60, 120, "b/h.f %60->%120"),
+    (0x044540, "lit8", 60, 120, "b/h.f %60->%120"),
+    (0x0449B8, "lit8", 6, 12, "b/i$a.a %6->%12"),
+    (0x044B00, "lit8", 4, 8, "b/i$a.b %4->%8"),
+    (0x046BEA, "lit8", 9, 18, "b/k.A %9->%18"),
+    (0x046C14, "lit8", 10, 20, "b/k.A %10->%20"),
+    (0x047058, "lit8", 12, 24, "b/k.y %12->%24"),
+    (0x0470D4, "lit8", 2, 4, "b/k.z %2->%4"),
+    (0x0470F8, "lit8", 10, 20, "b/k.z %10->%20"),
+    (0x047104, "lit8", 10, 20, "b/k.z %10->%20"),
+    (0x047110, "lit8", 10, 20, "b/k.z %10->%20"),
+    (0x04711C, "lit8", 10, 20, "b/k.z %10->%20"),
+    (0x047128, "lit8", 10, 20, "b/k.z %10->%20"),
+    (0x047134, "lit8", 10, 20, "b/k.z %10->%20"),
+    (0x047170, "lit8", 10, 20, "b/k.z %10->%20"),
+    (0x04717C, "lit8", 10, 20, "b/k.z %10->%20"),
+    (0x047188, "lit8", 10, 20, "b/k.z %10->%20"),
+    (0x047194, "lit8", 10, 20, "b/k.z %10->%20"),
+    (0x0471A0, "lit8", 10, 20, "b/k.z %10->%20"),
+    (0x0471CA, "lit8", 10, 20, "b/k.z %10->%20"),
+    (0x0471D6, "lit8", 10, 20, "b/k.z %10->%20"),
+    (0x0471E2, "lit8", 10, 20, "b/k.z %10->%20"),
+    (0x0471EE, "lit8", 10, 20, "b/k.z %10->%20"),
+    (0x0472D0, "lit8", 7, 14, "b/k.a %7->%14"),
+    (0x0477C4, "lit8", 2, 4, "b/k.e %2->%4"),
+    (0x04B456, "lit8", 6, 12, "b/m.v %6->%12"),
+    (0x04B50E, "lit8", 2, 4, "b/m.v %2->%4"),
+    (0x048D9C, "lit8", 4, 8, "b/m$c.a %4->%8"),
+    (0x049294, "lit8", 2, 4, "b/m$c.f %2->%4"),
+    (0x0496C4, "lit8", 2, 4, "b/m$c.g %2->%4"),
+    (0x04C06A, "lit8", 8, 16, "b/n.f %8->%16"),
+    (0x04D06A, "lit8", 2, 4, "b/p.f %2->%4"),
+    (0x04E890, "lit8", 3, 6, "b/r$a.a %3->%6"),
+    (0x05134A, "lit8", 2, 4, "b/t.a %2->%4"),
+    (0x051366, "lit8", 8, 16, "b/t.a %8->%16"),
+    (0x0517E4, "lit8", 2, 4, "b/t.f %2->%4"),
+    (0x051808, "lit8", 2, 4, "b/t.f %2->%4"),
+    (0x051B2E, "lit8", 15, 30, "b/t.g %15->%30"),
+    (0x052944, "lit8", 5, 10, "b/u.f %5->%10"),
+    (0x052A30, "lit8", 7, 14, "b/u.g %7->%14"),
+    (0x055C9A, "lit8", 4, 8, "b/y.a %4->%8"),
+    (0x0564D6, "lit8", 16, 32, "b/y.f %16->%32"),
+    (0x057630, "lit16", 150, 300, "b/z.f %150->%300"),
+    (0x05765C, "lit8", 45, 90, "b/z.f %45->%90"),
+    (0x05794E, "lit8", 2, 4, "b/z.f %2->%4"),
+    (0x05E622, "lit8", 7, 14, "firstaniv/a.a %7->%14"),
+    (0x05EA48, "lit8", 30, 60, "firstaniv/a.f %30->%60"),
+    (0x05EAEA, "lit8", 2, 4, "firstaniv/a.f %2->%4"),
+    (0x05F2FA, "lit8", 5, 10, "firstaniv/a.l %5->%10"),
+    (0x062F78, "lit8", 40, 80, "j/a/b.f %40->%80"),
+    (0x062FB8, "lit8", 2, 4, "j/a/b.f %2->%4"),
+    (0x065C2C, "lit8", 6, 12, "m.c %6->%12"),
+    (0x065CA6, "lit8", 4, 8, "m.c %4->%8"),
+    (0x065CFA, "lit8", 6, 12, "m.c %6->%12"),
+    (0x06EFDE, "lit8", 16, 32, "o.c %16->%32"),
 ]
 
 
@@ -893,16 +975,24 @@ def patch_class_o(buf):
     return total
 
 
-def patch_rem_lit8(buf, off, old, new, label):
-    """Assert `rem-int/lit8 vA, vB, #old` (opcode 0xdc) at off and rewrite the
-    signed 8-bit modulus (at off+3) to #new.  Size-preserving."""
-    if buf[off] != 0xDC:
-        raise SystemExit("0x%06x: not rem-int/lit8 (0x%02x)" % (off, buf[off]))
-    cur = buf[off + 3]
-    if cur != (old & 0xFF):
-        raise SystemExit("0x%06x: expected rem modulus #%d, found #%d" % (off, old, cur))
-    buf[off + 3] = new & 0xFF
-    print("rem modulus  0x%06x: #%d -> #%d   (%s)" % (off, old, new, label))
+def patch_rem(buf, off, enc, old, new, label):
+    """Assert a `rem-int` immediate-modulus instruction at off and rewrite its
+    modulus old->new.  enc "lit8" = opcode 0xdc, signed byte at off+3;
+    enc "lit16" = opcode 0xd4, signed half-word at off+2.  Size-preserving."""
+    opc = 0xDC if enc == "lit8" else 0xD4
+    if buf[off] != opc:
+        raise SystemExit("0x%06x: expected rem-int/%s (0x%02x), found 0x%02x" % (off, enc, opc, buf[off]))
+    if enc == "lit8":
+        cur = struct.unpack_from("<b", buf, off + 3)[0]
+        if cur != old:
+            raise SystemExit("0x%06x: expected #%d, found #%d" % (off, old, cur))
+        struct.pack_into("<b", buf, off + 3, new)
+    else:
+        cur = struct.unpack_from("<h", buf, off + 2)[0]
+        if cur != old:
+            raise SystemExit("0x%06x: expected #%d, found #%d" % (off, old, cur))
+        struct.pack_into("<h", buf, off + 2, new)
+    print("rem %-5s 0x%06x: #%d -> #%d   (%s)" % (enc, off, old, new, label))
 
 
 def patch_h16(buf, off, old_hi, new_hi, label):
@@ -960,8 +1050,8 @@ def patch(data):
                          "pattern-class float rates batch3 (b/z b/m b/s$a)")
     patch_const32_float(buf, *BZ_RAMP_SQRT)
     patch_bd_extra(buf)
-    for off, old, new, label in REM_PERIOD_GATES:
-        patch_rem_lit8(buf, off, old, new, label)
+    for off, enc, old, new, label in REM_PERIOD_GATES:
+        patch_rem(buf, off, enc, old, new, label)
     for i, unit in enumerate(block):
         struct.pack_into("<H", buf, insns_off + (REGION_START + i) * 2, unit)
 
