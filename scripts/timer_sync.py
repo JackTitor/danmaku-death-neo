@@ -9,10 +9,10 @@ import numpy as np
 import subprocess
 import sys
 
-CROP = sys.argv[3] if len(sys.argv) > 3 else "crop=230:70:850:20"
+CROP = sys.argv[3] if len(sys.argv) > 3 else "crop=160:44:560:20"
 FPS = int(sys.argv[4]) if len(sys.argv) > 4 else 30
 COMBAT = float(sys.argv[5]) if len(sys.argv) > 5 else 6.0
-W, H = 230, 70
+W, H = 160, 44
 
 
 def masks(path):
@@ -30,6 +30,7 @@ B = masks(sys.argv[2])
 t0 = int(COMBAT * FPS)
 maxs = int(1.8 * FPS)
 best = None
+curve = {}
 for sh in range(-maxs, maxs + 1):
     if sh >= 0:
         A2, B2 = A[t0: len(A) - sh], B[t0 + sh:]
@@ -39,6 +40,8 @@ for sh in range(-maxs, maxs + 1):
     if n < FPS:
         continue
     d = np.abs(A2[:n] - B2[:n]).mean()
+    curve[sh] = d
     if best is None or d < best[1]:
         best = (sh, d)
 print("SHIFT_SEC=%.4f (frames=%d mismatch=%.4f)" % (best[0] / FPS, best[0], best[1]))
+print("TOP6 " + str([(s, round(float(v), 4)) for s, v in sorted(curve.items(), key=lambda kv: kv[1])[:6]]))

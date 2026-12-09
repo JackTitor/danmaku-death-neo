@@ -86,7 +86,7 @@ def record(adb, apk, label, outdir, seconds, fg, settle, taps):
     # START tapped at ~1.0s, combat begins at ~6.0s. Combat therefore sits at the
     # same clip offset in both recordings -> the side-by-side is time-aligned.
     adb_run(adb, "shell",
-            "screenrecord --bit-rate 8000000 --time-limit %d %s >/dev/null 2>&1 &"
+            "screenrecord --bit-rate 16000000 --size 720x1280 --time-limit %d %s >/dev/null 2>&1 &"
             % (seconds + 8, remote))
     time.sleep(1.0)
     tap(adb, *taps["start"])            # START -> GameBase / ready  (~t=1.0)
@@ -108,7 +108,7 @@ def detect_onset(fg, clip, tmp):
     import re
     tmp = Path(tmp)
     cmd = [fg, "-hide_banner", "-loglevel", "error", "-i", str(clip.resolve()),
-           "-vf", "crop=85:70:800:145,signalstats,metadata=print:file=%s" % tmp.name,
+           "-vf", "crop=56:47:533:96,signalstats,metadata=print:file=%s" % tmp.name,
            "-an", "-f", "null", "-"]
     subprocess.run(cmd, capture_output=True, text=True, cwd=str(tmp.parent))
     d = []
@@ -179,8 +179,8 @@ def compose(fg, left, right, out, ltitle, rtitle, font, trim_l, trim_r, seconds=
         return ("drawtext=fontfile=%s:text='%s':x=14:y=14:"
                 "fontsize=30:fontcolor=white:box=1:boxcolor=black@0.6:boxborderw=10"
                 % (fontname, e))
-    tl = "trim=start=%.3f:duration=%d,setpts=PTS-STARTPTS" % (trim_l, seconds)
-    tr = "trim=start=%.3f:duration=%d,setpts=PTS-STARTPTS" % (trim_r, seconds)
+    tl = "trim=start=%.3f:duration=%d,setpts=PTS-STARTPTS,fps=30" % (trim_l, seconds)
+    tr = "trim=start=%.3f:duration=%d,setpts=PTS-STARTPTS,fps=30" % (trim_r, seconds)
     fc = ("[0:v]%s,scale=-2:720,%s[l];[1:v]%s,scale=-2:720,%s[r];"
           "[l][r]hstack=inputs=2[v]" % (tl, dt(ltitle), tr, dt(rtitle)))
     cmd = [fg, "-hide_banner", "-y", "-i", str(left), "-i", str(right),
